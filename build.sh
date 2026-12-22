@@ -18,7 +18,7 @@ VERSION="${1:-$(date +%Y.%m.%d)}"
 # into the .txz and runs as root on every user's server, and release.yml builds
 # unattended in CI, so "whatever master serves right now" is not an acceptable
 # input. Bump the SHA and the checksum together, deliberately.
-LSIUTIL_URL="https://github.com/thomaslovell/LSIUtil/raw/106857e2f9f218513c95e5778a0fd0b88e73ec48/Binaries/LSIutil_1.70_release_binaries/linux/lsiutil.x86_64"
+LSIUTIL_URL="https://github.com/augustlovell/LSIUtil/raw/106857e2f9f218513c95e5778a0fd0b88e73ec48/Binaries/LSIutil_1.70_release_binaries/linux/lsiutil.x86_64"
 LSIUTIL_SHA256="7107df6a3ee152e8239cf2c0a422a0edb4e02035dc9740bdb2e77f19fbef6e78"
 BINARY_DEST="source/usr/local/emhttp/plugins/hbaviewer/hbaviewer.x86_64"
 # Chart.js UMD build (Performance tab) — MIT, fetched like the lsiutil binary.

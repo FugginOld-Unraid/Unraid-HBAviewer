@@ -375,7 +375,7 @@ rather than as editable test data.
 
 - **[DevlinDelFuego — Unraid-LSIUtil](https://github.com/DevlinDelFuego/Unraid-LSIUtil)**
   — the original Unraid plugin this repo (Unraid-HBAviewer) is inspired on.
-- **[Thomas Lovell — LSIUtil](https://github.com/thomaslovell/LSIUtil/)** — the
+- **[Thomas Lovell — LSIUtil](https://github.com/augustlovell/LSIUtil/)** — the
   `lsiutil` binary that makes the SAS2 path possible.
 - **Broadcom** — `storcli` (SAS3 / SAS3.5), `StorCLI2` (SAS4 / 9600) and the
   original `lsiutil` source.
