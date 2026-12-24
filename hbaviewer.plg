@@ -2,11 +2,11 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "HBAviewer">
 <!ENTITY author    "FugginOld">
-<!ENTITY version   "2026.09.19">
+<!ENTITY version   "2026.12.24">
 <!ENTITY launch    "Tools/HBAviewer_Monitor">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/FugginOld-Unraid/Unraid-HBAviewer/main/hbaviewer.plg">
-<!ENTITY pkgURL    "https://github.com/FugginOld-Unraid/Unraid-HBAviewer/releases/download/2026.09.19/hbaviewer.txz">
-<!ENTITY md5       "508c735b3fd50a1171b3fcde39737a89">
+<!ENTITY pkgURL    "https://github.com/FugginOld-Unraid/Unraid-HBAviewer/releases/download/2026.12.24/hbaviewer.txz">
+<!ENTITY md5       "ebabac2e391c6c483a20e3f2f17b19f5">
 <!ENTITY icon      "hbaviewer.png">
 ]>
 
