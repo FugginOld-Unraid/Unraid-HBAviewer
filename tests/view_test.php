@@ -35,7 +35,7 @@ check('health ok grad',       lsi_health_gradient('ok')       === lsi_temp_gradi
 check('health unknown grey',  lsi_health_gradient('unknown')  === ['#4a4d4a', '#8f938f']);
 
 // theme signal: the two light themes only, and a MISSING $display must be dark
-unset($GLOBALS['display']);
+$GLOBALS['display'] = null;
 check('no $display -> dark', lsi_tile_is_light() === false);
 foreach (['white' => true, 'azure' => true, 'black' => false, 'gray' => false, 'martian' => false] as $theme => $want) {
     $GLOBALS['display'] = ['theme' => $theme];
@@ -45,7 +45,7 @@ $GLOBALS['display'] = [];
 check('$display without theme -> dark', lsi_tile_is_light() === false);
 // A plugin endpoint has no $display, and dynamix.cfg holds only what the user
 // changed: the rest is in Unraid's default.cfg (issue #32's card endpoint).
-unset($GLOBALS['display']);
+$GLOBALS['display'] = null;
 $mine = tempnam(sys_get_temp_dir(), 'hbav'); $dflt = tempnam(sys_get_temp_dir(), 'hbav');
 file_put_contents($mine, "[display]\ntime=\"%I:%M %p\"\n");
 file_put_contents($dflt, "[display]\ntheme=\"white\"\ntime=\"%R\"\n");
@@ -53,7 +53,7 @@ check('a setting the user never changed comes from default.cfg', lsi_display_pre
 check("the user's own setting wins", lsi_display_pref('time', [$mine, $dflt]) === '%I:%M %p');
 check('no file has it -> empty', lsi_display_pref('date', [$mine, $dflt]) === '');
 unlink($mine); unlink($dflt);
-unset($GLOBALS['display']);
+$GLOBALS['display'] = null;
 
 // gauge arc: dashoffset counts DOWN from the full arc, so 0 must be EMPTY (a
 // 0C reading rendering as a full gauge is the off-by-one this guards).
