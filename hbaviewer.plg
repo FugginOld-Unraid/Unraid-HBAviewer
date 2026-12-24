@@ -33,6 +33,9 @@
   loads, without reloading the page. (#32)
 - **The SMART tab no longer wakes sleeping SAS drives**, and neither does a
   drive's SMART popup.
+- **Fix Common Problems no longer reports HBAviewer as unknown** to Community
+  Applications. The project moved on GitHub without a new version, so installed
+  copies kept the old address. Updating is enough; no reinstall is needed. (#31)
 - **A drive that could not be read now says "no data"**, not "standby", unless
   it really reported that it was asleep.
 - **Security: an unusual drive serial number can no longer run script** through

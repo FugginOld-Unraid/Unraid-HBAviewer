@@ -65,6 +65,10 @@ function diag_trim_runs(string $disk, int $keep, string $root = DIAG_ROOT): arra
     if (count($dirs) <= $keep) return [];
     arsort($dirs);                              // newest first
     $doomed = array_slice(array_keys($dirs), $keep);
+    // The run holding the badge's fault stays, or enough runs that tested
+    // nothing would delete the finding (#28).
+    [$held, $v] = diag_badge_run($disk, $root);
+    if ($v === 'MEDIA' || $v === 'TRANSPORT') $doomed = array_values(array_diff($doomed, [$held]));
     foreach ($doomed as $d) {
         foreach (glob("$d/*") ?: [] as $f) @unlink($f);
         @rmdir($d);
@@ -77,22 +81,33 @@ function diag_trim_runs(string $disk, int $keep, string $root = DIAG_ROOT): arra
    ONE. Not simply its newest run: a run can end without a verdict (triage
    skipped while the mover or parity runs, a cancel, an engine crash), and
    reading only that run would hide an older MEDIA finding and show CLEAN. A
-   disk name is validated before it reaches the glob. */
+   STANDBY or POWER_UNKNOWN run tested nothing, so it does not replace an older
+   MEDIA or TRANSPORT finding either. A disk name is validated before it reaches the glob. */
 function diag_last_verdict(string $disk, string $root): ?string {
-    if (!diag_disk_valid($disk)) return null;
+    return diag_badge_run($disk, $root)[1];
+}
+
+/* [run directory, verdict] behind that badge; the directory is null when no
+   run tested the disk. */
+function diag_badge_run(string $disk, string $root): array {
+    if (!diag_disk_valid($disk)) return [null, null];
     $dirs = [];
     foreach (glob($root . '/' . $disk . '-*', GLOB_ONLYDIR) ?: [] as $jd) {
         if (diag_job_valid(basename($jd))) $dirs[$jd] = (int) @filemtime($jd);
     }
     uksort($dirs, fn($a, $b) => $dirs[$b] <=> $dirs[$a] ?: strcmp($b, $a));   // newest first
+    $untested = null;   // newest run that tested nothing: it must not hide a fault (#28)
     foreach (array_keys($dirs) as $jd) {
         $v = null;
         foreach (diag_events_decode((string) @file_get_contents("$jd/events.ndjson")) as $e) {
             if (($e['t'] ?? '') === 'verdict') $v = (string) ($e['v'] ?? '');
         }
-        if ($v !== null) return $v;
+        if ($v === null) continue;
+        if ($v === 'STANDBY' || $v === 'POWER_UNKNOWN') { $untested ??= $v; continue; }
+        // The newest run that tested the disk. Only its fault outranks a later untested run.
+        return [$jd, $v === 'MEDIA' || $v === 'TRANSPORT' ? $v : ($untested ?? $v)];
     }
-    return null;
+    return [null, $untested];
 }
 
 /* ONE LOCK PER DISK, not per job. The Tier 1 gate is "one job per disk at a

@@ -123,6 +123,8 @@ than pick one. The drive's badge in the sidebar drive list reads
 finished verdict; it is not a link back to that result. The **Recent
 verdicts** card offers that instead, but only from within an already-open
 Verdict screen in the same page session — it does not survive a reload.
+A run that tested nothing (**STANDBY** or **POWER_UNKNOWN**) does not replace an
+earlier media or link fault on the badge; a later clean run does.
 
 **Cancel stops the whole job**, not just the script that launched it — it
 signals the entire process group, so an `sg_verify` or `sg_read` still
