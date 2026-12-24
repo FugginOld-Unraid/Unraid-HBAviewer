@@ -263,6 +263,8 @@ chmod +x "$STUBDIR/sg_verify"
 out=$(TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --surface --events "$EV")
 hasnt "an old sg3_utils does not use the big chunk" "$(cat "$EV")" '"n":32768'
 has   "and says why in the report"                  "$out" "sg3_utils"
+# Absence alone passes on a run that died in the surface path.
+has   "and the surface run reaches its verdict"     "$(cat "$EV")" '"t":"verdict"'
 
 # ── sg_verify that cannot report a version is treated as old. ─────────────
 cat > "$STUBDIR/sg_verify" <<'STUB'
@@ -275,6 +277,19 @@ chmod +x "$STUBDIR/sg_verify"
 : > "$EV"
 TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --surface --events "$EV" >/dev/null
 hasnt "an unparseable version is treated as old" "$(cat "$EV")" '"n":32768'
+has   "...and that run reaches its verdict too"  "$(cat "$EV")" '"t":"verdict"'
+
+# ── Real sg3_utils prints its version to stderr, not stdout. ─────────────
+cat > "$STUBDIR/sg_verify" <<'STUB'
+#!/bin/bash
+echo "sg_verify $*" >> "$STUB_ARGS"
+case "$1" in --version) echo "version: 1.48 20230228" >&2; exit 0 ;; esac
+exit "${STUB_VERIFY_RC:-0}"
+STUB
+chmod +x "$STUBDIR/sg_verify"
+: > "$EV"
+TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --surface --events "$EV" >/dev/null
+has "a version printed to stderr is read: big surface chunks" "$(cat "$EV")" '"n":32768,"op":"verify"'
 : > "$STUB_DMESG"
 
 # ── Never spin up a sleeping drive. ────────────────────────────────────────
@@ -697,16 +712,8 @@ seed 12345; : > "$EV"
 brun --events "$EV" >/dev/null
 has "a CLEAN of recorded ranges is a CLEAN" "$(cat "$EV")" '"v":"CLEAN"'
 hasnt "...and is not marked spot" "$(cat "$EV")" '"spot"'
-# The surface path needs an sg_verify that reports a version on stdout: without
-# one the run dies before its verdict, and an assertion about it proves nothing.
-SURF="$WORK/surfbin"; mkdir -p "$SURF"; cp "$STUBDIR"/* "$SURF/"
-cat > "$SURF/sg_verify" <<'STUB'
-#!/bin/bash
-case "$1" in --version) echo "sg_verify version: 1.48 20230228" ;; esac
-exit 0
-STUB
 : > "$STUB_DMESG"; : > "$EV"
-BR_BIN="$SURF" brun --surface --events "$EV" >/dev/null
+brun --surface --events "$EV" >/dev/null
 has "the surface run reaches a CLEAN verdict" "$(cat "$EV")" '"v":"CLEAN"'
 has "a surface scan VERIFYs only, so READ of LBA 0 alone is still spot" "$(cat "$EV")" '"spot":1'
 rm -f "$LEDGER"; : > "$STUB_DMESG"

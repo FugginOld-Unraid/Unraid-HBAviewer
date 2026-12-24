@@ -262,12 +262,12 @@ tri_ver_num() { awk -F. '{ printf "%d%03d", $1, $2 }' <<< "${1%%[!0-9.]*}"; }
 
 tri_surface_chunk() {
     local v
-    v="$(sg_verify --version 2>/dev/null | grep -o '[0-9]\+\.[0-9]\+' | head -1)"
+    v="$(sg_verify --version 2>&1 | grep -o '[0-9]\+\.[0-9]\+' | head -1)"
     if [[ -n "$v" ]] && [[ "$(tri_ver_num "$v")" -ge "$(tri_ver_num "$SG_MIN_VER")" ]]; then
         printf '%s' "$SURFACE_CHUNK"
         return 0
     fi
-    warn "sg3_utils ${v:-unreadable} is below $SG_MIN_VER -- surface scan falls back to $CHUNK-block chunks (slower, same result)"
+    warn "sg3_utils ${v:-unreadable} is below $SG_MIN_VER -- surface scan falls back to $CHUNK-block chunks (slower, same result)" >&2   # stdout is the chunk size
     printf '%s' "$CHUNK"
 }
 
