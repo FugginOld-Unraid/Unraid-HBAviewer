@@ -86,14 +86,44 @@ $job('sdc-999', 1_700_000_900, [$verdict('TRANSPORT')]);
 check('a run of another disk is never read', diag_last_verdict('sdb', $vr) === 'CLEAN');
 $job('sdbx-999', 1_700_000_950, [$verdict('MEDIA')]);
 check('a disk whose name merely starts with this one is not read', diag_last_verdict('sdb', $vr) === 'CLEAN');
-file_put_contents("$vr/sdb-300/events.ndjson", "{broken\n" . json_encode($verdict('STANDBY')) . "\n");
-check('a broken line is skipped, not fatal', diag_last_verdict('sdb', $vr) === 'STANDBY');
+file_put_contents("$vr/sdb-300/events.ndjson", "{broken\n" . json_encode($verdict('TRANSPORT')) . "\n");
+check('a broken line is skipped, not fatal', diag_last_verdict('sdb', $vr) === 'TRANSPORT');
 check('only no-verdict runs: none', diag_last_verdict('sdd', $vr) === null);
 $job('sdd-1', 1_700_000_001, $phases);
 check('a run with phases only has no verdict', diag_last_verdict('sdd', $vr) === null);
 check('a disk name with glob characters reads nothing', diag_last_verdict('sd*', $vr) === null);
 $job('sde-1', 1_700_000_001, [$verdict('MEDIA'), $verdict('CLEAN')]);
 check('within one run the last verdict event wins', diag_last_verdict('sde', $vr) === 'CLEAN');
+/* STANDBY and POWER_UNKNOWN runs tested nothing, so they do not retire a fault
+   (#28). Each step adds a newer run to one disk. */
+$job('sdf-1', 1_700_000_001, [$verdict('MEDIA')]);
+$job('sdf-2', 1_700_000_002, [$verdict('STANDBY')]);
+check('a sleeping-drive run does not hide a media fault', diag_last_verdict('sdf', $vr) === 'MEDIA');
+$job('sdf-3', 1_700_000_003, [$verdict('POWER_UNKNOWN')]);
+$job('sdf-4', 1_700_000_004, $phases);
+check('nor do several runs that tested nothing', diag_last_verdict('sdf', $vr) === 'MEDIA');
+$job('sdf-5', 1_700_000_005, [$verdict('CLEAN')]);
+$job('sdf-6', 1_700_000_006, [$verdict('STANDBY')]);
+check('a later CLEAN run retires the fault: the sleeping run shows', diag_last_verdict('sdf', $vr) === 'STANDBY');
+$job('sdg-1', 1_700_000_001, [$verdict('TRANSPORT')]);
+$job('sdg-2', 1_700_000_002, [$verdict('POWER_UNKNOWN')]);
+check('an unreadable power state does not hide a link fault', diag_last_verdict('sdg', $vr) === 'TRANSPORT');
+$job('sdh-1', 1_700_000_001, [$verdict('STANDBY')]);
+$job('sdh-2', 1_700_000_002, [$verdict('POWER_UNKNOWN')]);
+check('only untested runs: the newest of them', diag_last_verdict('sdh', $vr) === 'POWER_UNKNOWN');
+/* Trimming must not delete the run the fault is in, or enough sleeping-drive
+   runs would lose it after all (#28). */
+$job('sdi-1', 1_700_000_001, [$verdict('MEDIA')]);
+$job('sdi-2', 1_700_000_002, [$verdict('STANDBY')]);
+$job('sdi-3', 1_700_000_003, [$verdict('STANDBY')]);
+check('trimming still removes the other old runs', diag_trim_runs('sdi', 1, $vr) === ["$vr/sdi-2"]);
+check('trimming keeps the run that holds the fault', diag_last_verdict('sdi', $vr) === 'MEDIA');
+$job('sdi-4', 1_700_000_004, [$verdict('CLEAN')]);
+check('once a clean run retires the fault, its run is trimmed like any other',
+      diag_trim_runs('sdi', 1, $vr) === ["$vr/sdi-1", "$vr/sdi-3"]);
+$job('sdj-1', 1_700_000_001, [$verdict('CLEAN')]);
+$job('sdj-2', 1_700_000_002, [$verdict('STANDBY')]);
+check('a clean run is not held back from trimming', diag_trim_runs('sdj', 1, $vr) === ["$vr/sdj-1"]);
 foreach (glob("$vr/*") ?: [] as $d) { foreach (glob("$d/*") ?: [] as $f) @unlink($f); @rmdir($d); }
 @rmdir($vr);
 

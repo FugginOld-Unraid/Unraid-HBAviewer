@@ -1783,6 +1783,11 @@ check('the dashboard tile reads through cached_read', str_contains($dashSrc, "ca
 // that cannot poll would show nothing for a whole minute out of every minute.
 check('the dashboard tile serves stale values rather than none',
       str_contains($dashSrc, "'serve_stale' => true"));
+// Unraid draws the tile once, so the cold-start placeholder stays until F5
+// unless it polls (issue #32). Only then: a tile with data must not reload.
+check('the warming tile, and only it, loads the poller',
+      preg_match('~if \(\$warming\) \{[^}]*dashboard_poll\.js~', $dashSrc) === 1
+      && substr_count($dashSrc, 'dashboard_poll.js?v=') === 1);
 // Same key as the Overview: same script, same TTL, same data. Two keys would
 // run two detached producers against one controller a minute apart.
 check('the tile shares the overview cache key',

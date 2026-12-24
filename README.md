@@ -100,6 +100,10 @@ Multiple controllers are shown side by side. Both SAS and SATA drives are suppor
   a second, so anything with a tray light can be found, including plain HBAs on
   dumb backplanes. Stops itself after five minutes so a forgotten blink cannot
   keep a disk awake indefinitely.
+- **Diagnose** — a read-only test of one drive, started from the Drives tab or a
+  PHY Health row, that says whether a fault is in the drive's own media or on the
+  link to it. A **Repair** screen shows the evidence; it repairs nothing. See
+  [HOWTO](HOWTO.md#diagnose).
 - **SMART tab** — health, temperature, grown defects, pending sectors, and
   power-on hours for every drive, collected **in the background** so it never
   blocks the UI and **never spins up a standby drive**. The collection
@@ -115,7 +119,8 @@ Multiple controllers are shown side by side. Both SAS and SATA drives are suppor
   dashboard (Unraid 7.2+).
 - **Notifications** *(opt-in, off by default)* — sends one Unraid notification
   each time a controller's health status **changes**, and never repeats while it
-  stays the same. Delivery follows your existing Unraid notification settings.
+  stays the same. It also reports kernel medium errors and a growing defect
+  list. Delivery follows your existing Unraid notification settings.
 - **Diagnostic bundle** — one button collects the raw `storcli`/`lsiutil`
   output, the sysfs state and the plugin's own parsed JSON into a single archive
   for a bug report. **Anonymised by default** with one length-preserving map for
