@@ -43,6 +43,16 @@ foreach (['white' => true, 'azure' => true, 'black' => false, 'gray' => false, '
 }
 $GLOBALS['display'] = [];
 check('$display without theme -> dark', lsi_tile_is_light() === false);
+// A plugin endpoint has no $display, and dynamix.cfg holds only what the user
+// changed: the rest is in Unraid's default.cfg (issue #32's card endpoint).
+unset($GLOBALS['display']);
+$mine = tempnam(sys_get_temp_dir(), 'hbav'); $dflt = tempnam(sys_get_temp_dir(), 'hbav');
+file_put_contents($mine, "[display]\ntime=\"%I:%M %p\"\n");
+file_put_contents($dflt, "[display]\ntheme=\"white\"\ntime=\"%R\"\n");
+check('a setting the user never changed comes from default.cfg', lsi_display_pref('theme', [$mine, $dflt]) === 'white');
+check("the user's own setting wins", lsi_display_pref('time', [$mine, $dflt]) === '%I:%M %p');
+check('no file has it -> empty', lsi_display_pref('date', [$mine, $dflt]) === '');
+unlink($mine); unlink($dflt);
 unset($GLOBALS['display']);
 
 // gauge arc: dashoffset counts DOWN from the full arc, so 0 must be EMPTY (a

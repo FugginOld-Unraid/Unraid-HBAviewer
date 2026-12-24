@@ -41,6 +41,7 @@ the cached body, launches a detached producer, and returns immediately.
 | Site | Reads | Blocks? |
 |---|---|---|
 | `dashboard.php` | `get_hba_info.sh` via `cached_read('overview', 60, serve_stale)` | **No.** This is the fix. A test fails if any foreground exec reappears in this file. |
+| `dashboard_tiles.php` | The same, by requiring `dashboard.php`; the cold-start tile's poll. | **No.** |
 | `settings.php:50` | `storcli_candidates` from `lib.sh` | Yes, but bounded: it stats a fixed list of paths looking for storcli binaries. No hardware, no controller, no unbounded wait. Acceptable — and worth re-checking if that function ever grows a probe. |
 
 ### The plugin's own endpoints — block their own request

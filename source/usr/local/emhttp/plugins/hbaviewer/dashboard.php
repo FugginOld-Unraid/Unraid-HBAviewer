@@ -449,8 +449,7 @@ foreach ($tiles as $t) {
         </span>
         <span class="tile-header-right">
           <span class="tile-header-right-controls">
-            {$pill}
-            {$health}
+            <span class="lu-d-head" style="display:contents">{$pill}{$health}</span>
             <a href="/Tools/HBAviewer_Monitor" title="Open HBAviewer">
               <i class="fa fa-fw fa-cog control"></i>
             </a>

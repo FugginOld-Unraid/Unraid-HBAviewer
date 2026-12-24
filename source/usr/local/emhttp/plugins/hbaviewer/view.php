@@ -151,15 +151,22 @@ function lsi_strftime_to_date(string $f): string {
 
 /* One dynamix display preference. Unraid exposes $display to page scripts, but
    NOT to the AJAX endpoints — those are fetched directly, with no dynamix
-   bootstrap — so fall back to the config file dynamix wrote it to. '' when
+   bootstrap — so fall back to the files dynamix keeps it in. '' when
    neither has it, which every caller treats as "keep the previous default". */
-function lsi_display_pref(string $key): string {
+function lsi_display_pref(string $key, array $files = [
+    '/boot/config/plugins/dynamix/dynamix.cfg',          // what the user changed
+    '/usr/local/emhttp/plugins/dynamix/default.cfg',     // everything else
+]): string {
     if (isset($GLOBALS['display'][$key]) && is_string($GLOBALS['display'][$key])) {
         return trim($GLOBALS['display'][$key]);
     }
-    $cfg = @parse_ini_file('/boot/config/plugins/dynamix/dynamix.cfg', true);
-    return (is_array($cfg) && isset($cfg['display'][$key]) && is_string($cfg['display'][$key]))
-        ? trim($cfg['display'][$key]) : '';
+    foreach ($files as $file) {
+        $cfg = @parse_ini_file($file, true);
+        if (is_array($cfg) && isset($cfg['display'][$key]) && is_string($cfg['display'][$key])) {
+            return trim($cfg['display'][$key]);
+        }
+    }
+    return '';
 }
 
 /* Which instrument-tile treatment to use. Unraid's themes are `white`, `black`,
