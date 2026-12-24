@@ -222,9 +222,9 @@ tri_counter() {  # key before after
     tri_emit "\"t\":\"counter\",\"key\":\"$1\",\"before\":$2,\"after\":$3"
 }
 VERDICT_SENT=0
-tri_verdict() {  # disk v why
+tri_verdict() {  # disk v why [extra JSON members]
     VERDICT_SENT=1
-    tri_emit "\"t\":\"verdict\",\"disk\":\"$(tri_esc "$1")\",\"v\":\"$2\",\"why\":\"$(tri_esc "$3")\""
+    tri_emit "\"t\":\"verdict\",\"disk\":\"$(tri_esc "$1")\",\"v\":\"$2\",\"why\":\"$(tri_esc "$3")\"${4:+,$4}"
 }
 
 # Is the drive asleep? `smartctl -n standby` exits 2 exactly when it is, so
@@ -819,7 +819,7 @@ triage_disk() {
         tri_left_alone "$name" "$dev"; return 0
     fi
     local dmark; dmark="$(dmesg | wc -l)"
-    local ranges vfail=0 rfail=0 vran=0
+    local ranges vfail=0 rfail=0 vran=0 spot=""
     # Ledger key: the drive's serial (br_serial). No serial, no rows --
     # evidence that cannot be tied to a drive must not be filed under one.
     local brser=""
@@ -832,6 +832,7 @@ triage_disk() {
         ranges="$(cat "$RUN/ranges-$dev.txt")"
     else
         ranges="0:256"
+        spot='"spot":1'   # a CLEAN from this must not retire an older fault
         info "no recorded failing sectors; spot-checking LBA 0 only"
     fi
     info "ranges: $ranges"
@@ -852,7 +853,9 @@ triage_disk() {
         if run_read "$dev" "$rs" "$rc"; then
             ok "  READ   clean"
         else
-            bad "  READ   failed -- blocks could not cross the link"; rfail=1; rr=1
+            if [[ $HAVE_SG -eq 1 ]]; then bad "  READ   failed -- blocks could not cross the link"
+            else bad "  READ   failed"; fi
+            rfail=1; rr=1
         fi
         # Rounded DOWN to its CHUNK: a region key for matching the same defect
         # across runs, never a write address (the range starts PAD below the
@@ -950,6 +953,12 @@ triage_disk() {
         info "the drive cannot read its own platters here. Plan replacement."
         SUMMARY+=("$name ($dev): MEDIA -- replace")
         tri_verdict "$name" MEDIA "verify failed on the drive's own media"
+    elif [[ $rfail -eq 1 ]]; then   # no VERIFY ran (HAVE_SG=0): cause unknown
+        bad "$name VERDICT: UNRESOLVED"
+        info "a read failed, and without sg3_utils the media cannot be told from the link."
+        info "next: install sg3_utils and re-run."
+        SUMMARY+=("$name ($dev): UNRESOLVED -- read failed, sg3_utils missing")
+        tri_verdict "$name" UNRESOLVED "read failed; no VERIFY (sg3_utils missing)"
     else
         if [[ "$verdict" == "clean" ]]; then
             # Nothing was on record: only the spot-check was read, so there
@@ -957,12 +966,12 @@ triage_disk() {
             # result only warns above and never feeds this verdict.
             ok "$name VERDICT: no fault on record; spot-check clean"
             SUMMARY+=("$name ($dev): nothing on record, spot-check clean")
-            tri_verdict "$name" CLEAN "no fault on record; LBA 0 spot-check clean"
+            tri_verdict "$name" CLEAN "no fault on record; LBA 0 spot-check clean" "$spot"
         else
             ok "$name VERDICT: no fault reproduced"
             info "intermittent. re-run under load, or enable SURFACE_SCAN."
             SUMMARY+=("$name ($dev): not reproduced")
-            tri_verdict "$name" CLEAN "no fault reproduced"
+            tri_verdict "$name" CLEAN "no fault reproduced" "$spot"
         fi
     fi
     [[ $dpath -gt 0 && $dmedia -eq 0 ]] && warn "counters moved on the PATH side only (+$dpath)"

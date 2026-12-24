@@ -44,7 +44,11 @@ function diag_verdict_words(string $v): array {
         ];
         case 'CLEAN': return [
             'title' => 'No fault reproduced',
-            'lead'  => 'Every tested block read cleanly, internally and over the link. The fault did not reproduce — re-run under load, or enable the full-surface scan.',
+            'lead'  => 'Every tested block read cleanly. The fault did not reproduce — re-run under load, or enable the full-surface scan.',
+        ];
+        case 'UNRESOLVED': return [
+            'title' => 'UNRESOLVED — a read failed, cause unknown',
+            'lead'  => 'A block could not be read, and sg3_utils is missing, so no SCSI VERIFY could tell the drive\'s media from the link to it.',
         ];
         case 'STANDBY': return [
             'title' => 'Left asleep — not tested',
@@ -57,7 +61,7 @@ function diag_verdict_words(string $v): array {
     }
     return [
         'title' => 'Unknown — this run did not classify',
-        'lead'  => 'The job did not produce a verdict. Read the event stream: it either did not finish, or sg3_utils was missing and the VERIFY-vs-READ discriminator was unavailable.',
+        'lead'  => 'The job did not produce a verdict. Read the event stream: it did not finish.',
     ];
 }
 
@@ -188,6 +192,12 @@ function diag_next_steps(string $verdict, bool $arrayDisk): array {
             'Re-run Diagnose in a few hours and compare the counts before deciding: one bad block that never moves again is a different drive from one gaining blocks every run.',
         ];
     }
+    if ($verdict === 'UNRESOLVED') {
+        return [
+            'Install sg3_utils, then run Diagnose again: VERIFY is what tells a media fault from a link fault.',
+            'Do not replace the drive or the cable on this result alone.',
+        ];
+    }
     if ($verdict === 'STANDBY') {
         return [
             'Spin the drive up first — from the Main page, or by reading a file from it — then run Diagnose again.',
@@ -209,7 +219,6 @@ function diag_next_steps(string $verdict, bool $arrayDisk): array {
     }
     return [
         'This run produced no verdict. Read the event stream above for where it stopped.',
-        'If sg3_utils is missing, the VERIFY-vs-READ discriminator is unavailable and the job can only say THAT a disk failed, not why. Install it and re-run.',
     ];
 }
 
@@ -371,7 +380,7 @@ function renderDiagRepair(array $in): string {
    should look at next at the top. Unassigned drives are their own group: a
    disk the array does not know about is a different kind of fact from Disk 1,
    and mixing them implies the column means one thing when it means two. */
-const DIAG_BADGE_RANK = ['MEDIA' => 0, 'TRANSPORT' => 1, 'SCANNING' => 2,
+const DIAG_BADGE_RANK = ['MEDIA' => 0, 'TRANSPORT' => 1, 'UNRESOLVED' => 1, 'SCANNING' => 2,
                          'CLEAN' => 3, 'STANDBY' => 4, 'POWER_UNKNOWN' => 4];
 
 function renderDiagDriveList(array $drives, array $verdicts, ?string $diagBusy = null): string {
