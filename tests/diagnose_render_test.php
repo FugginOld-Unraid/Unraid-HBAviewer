@@ -187,6 +187,12 @@ check('all three evidence cards read not run on the POWER_UNKNOWN screen',
       substr_count($pwHtml, 'not run') === 3);
 check('POWER_UNKNOWN sorts with STANDBY, below CLEAN',
       (DIAG_BADGE_RANK['POWER_UNKNOWN'] ?? 9) === DIAG_BADGE_RANK['STANDBY']);
+check('UNRESOLVED has its own title, not the did-not-classify fallback',
+      str_starts_with(diag_verdict_words('UNRESOLVED')['title'], 'UNRESOLVED'));
+check('UNRESOLVED says to install sg3_utils',
+      str_contains(implode(' ', diag_next_steps('UNRESOLVED', true)), 'sg3_utils'));
+check('UNRESOLVED sorts with the faults, above a running scan',
+      (DIAG_BADGE_RANK['UNRESOLVED'] ?? 9) === DIAG_BADGE_RANK['TRANSPORT']);
 
 /* ── the drive list sidebar ────────────────────────────────────────────── */
 $drives = [

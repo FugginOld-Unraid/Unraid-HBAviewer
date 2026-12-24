@@ -679,9 +679,36 @@ if PATH="$NOSG:$PATH" command -v sg_verify >/dev/null 2>&1 || PATH="$NOSG:$PATH"
     echo "SKIP  unresolved class (real sg3_utils on PATH; HAVE_SG cannot be forced to 0)"
 else
     seed 12345
-    STUB_READ_RC=1 BR_BIN="$NOSG" brun >/dev/null
+    : > "$EV"
+    STUB_READ_RC=1 BR_BIN="$NOSG" brun --events "$EV" >/dev/null
     is "no VERIFY available + READ failed is recorded unresolved" "$(rec)" "$SX"$'\t10240\tunresolved'
+    has "no VERIFY + a failed READ is UNRESOLVED" "$(cat "$EV")" '"v":"UNRESOLVED"'
+    hasnt "...and never CLEAN" "$(cat "$EV")" '"v":"CLEAN"'
+    : > "$STUB_DMESG"; : > "$EV"
+    STUB_READ_RC=1 BR_BIN="$NOSG" brun --events "$EV" >/dev/null
+    has "the same on the LBA 0 spot-check" "$(cat "$EV")" '"v":"UNRESOLVED"'
 fi
+
+# A CLEAN that read only LBA 0 says so, for diag_badge_run.
+: > "$STUB_DMESG"; : > "$EV"
+brun --events "$EV" >/dev/null
+has "a CLEAN with no recorded ranges is marked spot" "$(cat "$EV")" '"spot":1'
+seed 12345; : > "$EV"
+brun --events "$EV" >/dev/null
+has "a CLEAN of recorded ranges is a CLEAN" "$(cat "$EV")" '"v":"CLEAN"'
+hasnt "...and is not marked spot" "$(cat "$EV")" '"spot"'
+# The surface path needs an sg_verify that reports a version on stdout: without
+# one the run dies before its verdict, and an assertion about it proves nothing.
+SURF="$WORK/surfbin"; mkdir -p "$SURF"; cp "$STUBDIR"/* "$SURF/"
+cat > "$SURF/sg_verify" <<'STUB'
+#!/bin/bash
+case "$1" in --version) echo "sg_verify version: 1.48 20230228" ;; esac
+exit 0
+STUB
+: > "$STUB_DMESG"; : > "$EV"
+BR_BIN="$SURF" brun --surface --events "$EV" >/dev/null
+has "the surface run reaches a CLEAN verdict" "$(cat "$EV")" '"v":"CLEAN"'
+has "a surface scan VERIFYs only, so READ of LBA 0 alone is still spot" "$(cat "$EV")" '"spot":1'
 rm -f "$LEDGER"; : > "$STUB_DMESG"
 
 # ── The ledger: only media confirms. ───────────────────────────────────────

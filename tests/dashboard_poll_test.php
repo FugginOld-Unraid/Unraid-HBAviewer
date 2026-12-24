@@ -39,6 +39,11 @@ touch($lock);
 $warm = $render();
 file_put_contents($out, file_get_contents(__DIR__ . '/expected/storcli_multi.json'));
 $ready = $render();
+// A stale result, an hour old: the card must give the reading's time, not now.
+$when = time() - 3600;
+touch($out, $when);
+check('"Last read" is when the controller was read, not when the card was drawn',
+      str_contains($render(), 'Last read: <span>' . date('H:i:s', $when) . '<'));
 file_put_contents($out, '{"error":"boom"}');
 $broken = $render();
 

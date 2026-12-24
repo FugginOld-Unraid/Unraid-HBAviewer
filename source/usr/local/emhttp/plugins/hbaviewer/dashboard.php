@@ -53,7 +53,8 @@ if ($warming) {
 $controllers = ($error || $warming) ? [] : lsi_controllers($data);
 if (!$error && !$warming && !$controllers) $error = 'Backend unavailable';
 
-$ts = lsi_time();
+// When the controller was read, which serve_stale can put well before now.
+$ts = lsi_time($r['mtime'] ?? null);
 
 // Scoped styles. Per-controller color is inline (each circle/badge can differ).
 echo <<<CSS

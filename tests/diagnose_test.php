@@ -124,6 +124,30 @@ check('once a clean run retires the fault, its run is trimmed like any other',
 $job('sdj-1', 1_700_000_001, [$verdict('CLEAN')]);
 $job('sdj-2', 1_700_000_002, [$verdict('STANDBY')]);
 check('a clean run is not held back from trimming', diag_trim_runs('sdj', 1, $vr) === ["$vr/sdj-1"]);
+/* A CLEAN that read only LBA 0 ('spot') never reached the blocks an earlier
+   run failed on, so it does not retire that fault. A wider clean run does. */
+$spot = ['t' => 'verdict', 'disk' => 'sdb', 'v' => 'CLEAN', 'why' => 'x', 'spot' => 1];
+$job('sdk-1', 1_700_000_001, [$verdict('MEDIA')]);
+$job('sdk-2', 1_700_000_002, [$spot]);
+check('a spot-check does not hide a media fault', diag_last_verdict('sdk', $vr) === 'MEDIA');
+check('trimming keeps that fault after a spot-check', diag_trim_runs('sdk', 1, $vr) === []);
+$job('sdk-3', 1_700_000_003, [$verdict('CLEAN')]);
+check('a later run of the recorded ranges retires it', diag_last_verdict('sdk', $vr) === 'CLEAN');
+$job('sdl-1', 1_700_000_001, [$verdict('CLEAN')]);
+$job('sdl-2', 1_700_000_002, [$spot]);
+check('with no fault behind it a spot-check reads CLEAN', diag_last_verdict('sdl', $vr) === 'CLEAN');
+/* UNRESOLVED is a failed READ with no VERIFY to say why: a fault, not CLEAN. */
+$job('sdm-1', 1_700_000_001, [$verdict('CLEAN')]);
+$job('sdm-2', 1_700_000_002, [$verdict('UNRESOLVED')]);
+check('a failed read replaces an older clean badge', diag_last_verdict('sdm', $vr) === 'UNRESOLVED');
+$job('sdm-3', 1_700_000_003, [$spot]);
+$job('sdm-4', 1_700_000_004, [$verdict('STANDBY')]);
+check('and neither a spot-check nor a sleeping run hides it', diag_last_verdict('sdm', $vr) === 'UNRESOLVED');
+diag_trim_runs('sdm', 1, $vr);
+check('trimming keeps the failed read', diag_last_verdict('sdm', $vr) === 'UNRESOLVED');
+$job('sdn-1', 1_700_000_001, [$verdict('MEDIA')]);
+$job('sdn-2', 1_700_000_002, [$verdict('UNRESOLVED')]);
+check('a failed read keeps the older, classified fault', diag_last_verdict('sdn', $vr) === 'MEDIA');
 foreach (glob("$vr/*") ?: [] as $d) { foreach (glob("$d/*") ?: [] as $f) @unlink($f); @rmdir($d); }
 @rmdir($vr);
 

@@ -13,6 +13,18 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="&icon;" support="https://github.com/FugginOld-Unraid/Unraid-HBAviewer/issues">
 
 <CHANGES>
+###2026.12.24.1###
+**Fixed**
+- **The dashboard card's "Last read" now shows when the controller was read**,
+  not when the card was drawn.
+- **Diagnose no longer calls a drive clean after a failed read on a server
+  without sg3_utils.** It now ends as **UNRESOLVED**: something could not be
+  read, but not whether the drive or the link is at fault.
+- **A quick spot-check no longer clears an earlier fault.** When the kernel log
+  names no failing sectors, Diagnose reads only the start of the drive. A clean
+  result there now leaves an earlier MEDIA or TRANSPORT badge in place until a
+  run over recorded failing sectors comes back clean, or the server reboots.
+  This also applies to a replacement drive that gets the same sdX name.
 ###2026.12.24###
 **Added**
 - **Diagnose: a read-only test for one drive.** Start it from the Drives tab or
