@@ -30,7 +30,7 @@ $unitSym   = $unit === 1 ? '°F' : '°C';
    data. Two keys would mean two detached producers reading one controller a
    minute apart for nothing.
 
-   serve_stale, because a tile cannot poll -- Unraid owns its refresh. Values
+   serve_stale, because Unraid never redraws a tile once it is on screen. Values
    from the last minute are what a dashboard tile is for; the alternative was
    freezing the box to avoid them. */
 $r    = cached_read('overview', 60, 'bash ' . escapeshellarg($SCRIPT), ['serve_stale' => true]);
@@ -159,6 +159,9 @@ CSS;
 $tiles = [];
 
 if ($warming) {
+    // Unraid never redraws a tile, so this state needs its own way out (issue #32).
+    echo '<script src="/plugins/hbaviewer/dashboard_poll.js?v='
+       . (int) @filemtime(__DIR__ . '/dashboard_poll.js') . '"></script>';
     /* A cold start still gets a tile. Without one the plugin simply vanishes
        from the dashboard until the first read lands, which reads as "the
        plugin is broken" rather than "it is starting" -- and it is the state
