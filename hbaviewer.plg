@@ -13,6 +13,38 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="&icon;" support="https://github.com/FugginOld-Unraid/Unraid-HBAviewer/issues">
 
 <CHANGES>
+###2026.12.24###
+**Added**
+- **Diagnose: a read-only test for one drive.** Start it from the Drives tab or
+  a PHY Health row to find out whether a fault is in the drive's own media or on
+  the SAS/SATA link to it. A live view follows the scan, which ends in a plain
+  verdict with its evidence. Nothing is written to the drive, a sleeping drive
+  is left asleep, and the buttons are off while parity or the mover runs. The
+  first run on a drive mainly records a baseline to compare later runs with.
+- **A Repair screen, which shows evidence and repairs nothing.** For an array,
+  parity or pool disk it lists your options; for an unassigned disk, the ranges
+  that failed on two separate runs.
+- **New drive alerts.** With notifications on, you are now also told about
+  kernel medium errors and a growing defect list.
+
+**Fixed**
+- **The dashboard card no longer sticks on "Reading controller information".**
+  After a reboot it now fills in by itself a few seconds after the Dashboard
+  loads, without reloading the page. (#32)
+- **The SMART tab no longer wakes sleeping SAS drives**, and neither does a
+  drive's SMART popup.
+- **A drive that could not be read now says "no data"**, not "standby", unless
+  it really reported that it was asleep.
+- **Security: an unusual drive serial number can no longer run script** through
+  the SMART button. (#24)
+- **Times and light or dark styling now follow Unraid's display settings** in
+  the parts of the plugin that load after the page, including settings you
+  have never changed.
+
+**Changed**
+- The project moved to the FugginOld-Unraid organization on GitHub, and the
+  LSIUtil links point at its new home.
+
 ###2026.09.19###
 **Changed**
 - HBAviewer moved off its own top-level **Tools** entry into **Tools → Disk
