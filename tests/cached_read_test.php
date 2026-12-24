@@ -189,6 +189,18 @@ $r = cached_read('ov', 60, 'produce',
                  ['dir' => $dir, 'now' => $now, 'launch' => $record, 'serve_stale' => true]);
 check('a stale body still reports the stall', $r['state'] === 'stale' && $r['stalled'] === true);
 
+/* 'mtime' is when the body was produced, so a caller can say when the reading
+   was taken rather than when it was drawn. */
+$reset(); $calls = 0;
+file_put_contents($result, 'CACHED'); touch($result, $now - 10);
+$r = cached_read('ov', 60, 'produce', ['dir' => $dir, 'now' => $now, 'launch' => $record]);
+check('a ready result carries its own time', ($r['mtime'] ?? null) === $now - 10);
+$reset(); $calls = 0;
+file_put_contents($result, 'OLD'); touch($result, $now - 300);
+$r = cached_read('ov', 60, 'produce',
+                 ['dir' => $dir, 'now' => $now, 'launch' => $record, 'serve_stale' => true]);
+check('a stale result carries its own time', ($r['mtime'] ?? null) === $now - 300);
+
 $reset(); @rmdir($dir);
 echo $fails === 0 ? "cached_read: all pass\n" : "cached_read: $fails FAILED\n";
 exit($fails === 0 ? 0 : 1);

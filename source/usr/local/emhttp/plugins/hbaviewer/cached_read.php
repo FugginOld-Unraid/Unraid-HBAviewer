@@ -10,6 +10,7 @@
  * A caller that cannot poll — the Unraid dashboard tile, which is rendered
  * server-side inside someone else's page — passes serve_stale and gets
  * {state: stale} with the last good body instead of an empty warming answer.
+ * A returned body comes with 'mtime', the time it was produced.
  * The rule above is unchanged by that: it still does not wait.
  *
  * Clock and launcher are injectable so the staleness/lock/swap policy is
@@ -29,7 +30,8 @@ function cached_read(string $key, int $ttl, string $producer, array $opts = []):
     // Fresh, non-empty result → serve it. (-s not -f: never serve a truncated file.)
     if (is_file($result) && filesize($result) > 0 && ($now - filemtime($result)) < $ttl) {
         // 'stalled' on every return, so a caller can read it without isset().
-        return ['state' => 'ready', 'body' => (string) file_get_contents($result), 'stalled' => false];
+        return ['state' => 'ready', 'body' => (string) file_get_contents($result), 'stalled' => false,
+                'mtime' => filemtime($result)];
     }
 
     // Stale/absent → launch ONE detached producer, swapping the result in
@@ -80,7 +82,8 @@ function cached_read(string $key, int $ttl, string $producer, array $opts = []):
        The filesize guard is the same rule the fresh path has one screen up --
        a truncated producer run is not data at whatever age. */
     if (!empty($opts['serve_stale']) && is_file($result) && filesize($result) > 0) {
-        return ['state' => 'stale', 'body' => (string) file_get_contents($result), 'stalled' => $stalled];
+        return ['state' => 'stale', 'body' => (string) file_get_contents($result), 'stalled' => $stalled,
+                'mtime' => filemtime($result)];
     }
     return ['state' => 'warming', 'body' => '', 'stalled' => $stalled];
 }
