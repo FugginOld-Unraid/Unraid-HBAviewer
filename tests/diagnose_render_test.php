@@ -189,6 +189,10 @@ check('POWER_UNKNOWN sorts with STANDBY, below CLEAN',
       (DIAG_BADGE_RANK['POWER_UNKNOWN'] ?? 9) === DIAG_BADGE_RANK['STANDBY']);
 check('UNRESOLVED has its own title, not the did-not-classify fallback',
       str_starts_with(diag_verdict_words('UNRESOLVED')['title'], 'UNRESOLVED'));
+$ne = [['t' => 'chunk', 'lba' => 0, 'n' => 8, 'op' => 'verify', 'ms' => 1, 'ok' => false, 'err' => 1]];
+check('a VERIFY that did not complete is not shown as a media failure',
+      diag_evidence_cards($ne)[0]['result'] === 'did not complete (1 of 1 chunks)');
+check('...nor in the range table', diag_ranges_rows($ne, [], null)[0][2] === 'did not complete');
 check('UNRESOLVED says to install sg3_utils',
       str_contains(implode(' ', diag_next_steps('UNRESOLVED', true)), 'sg3_utils'));
 check('UNRESOLVED sorts with the faults, above a running scan',

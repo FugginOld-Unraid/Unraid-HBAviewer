@@ -105,7 +105,7 @@
             out += '<span class="lu-diag-cell ' + luDiagBucket(c.ms, c.ok)
                  + '" title="LBA ' + (Number(c.lba) || 0) + ' +' + (Number(c.n) || 0)
                  + ' · ' + (Number(c.ms) || 0) + ' ms'
-                 + (c.ok ? '' : ' · UNREADABLE') + '"></span>';
+                 + (c.ok ? '' : (c.err ? ' · NOT CHECKED' : ' · UNREADABLE')) + '"></span>';
         }
         el('diag-map').innerHTML = out;
 
@@ -218,11 +218,11 @@
                 logLine('phase: ' + ev.phase, 'muted');
             }
         } else if (ev.t === 'chunk') {
-            st.cells.push({ lba: ev.lba, n: ev.n, ms: ev.ms, ok: ev.ok !== false });
+            st.cells.push({ lba: ev.lba, n: ev.n, ms: ev.ms, ok: ev.ok !== false, err: !!ev.err });
             st.lba = ev.lba + ev.n;
             if (!st.paused) {
                 drawMap(); drawHist(); drawProgress();
-                if (ev.ok === false) logLine(ev.op + ' FAILED at LBA ' + ev.lba + ' +' + ev.n, 'crit');
+                if (ev.ok === false) logLine(ev.op + (ev.err ? ' did not complete' : ' FAILED') + ' at LBA ' + ev.lba + ' +' + ev.n, ev.err ? 'warn' : 'crit');
             }
         } else if (ev.t === 'counter') {
             st.deltas[ev.key] = { before: ev.before, after: ev.after };

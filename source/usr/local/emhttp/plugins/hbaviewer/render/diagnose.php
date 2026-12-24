@@ -47,8 +47,8 @@ function diag_verdict_words(string $v): array {
             'lead'  => 'Every tested block read cleanly. The fault did not reproduce — re-run under load, or enable the full-surface scan.',
         ];
         case 'UNRESOLVED': return [
-            'title' => 'UNRESOLVED — a read failed, cause unknown',
-            'lead'  => 'A block could not be read, and sg3_utils is missing, so no SCSI VERIFY could tell the drive\'s media from the link to it.',
+            'title' => 'UNRESOLVED — the test could not decide',
+            'lead'  => 'Either a block could not be read and no SCSI VERIFY was available to tell the drive\'s media from the link to it, or VERIFY did not complete. This is not a clean result.',
         ];
         case 'STANDBY': return [
             'title' => 'Left asleep — not tested',
@@ -71,11 +71,13 @@ function diag_verdict_words(string $v): array {
 function diag_evidence_cards(array $events): array {
     $n = ['verify' => 0, 'read' => 0];
     $f = ['verify' => 0, 'read' => 0];
+    $x = ['verify' => 0, 'read' => 0];   // did not complete: says nothing either way
     $media = 0; $path = 0; $counterEvents = 0; $wuncorr = null;
     foreach ($events as $e) {
         if (($e['t'] ?? '') === 'chunk' && isset($n[$e['op'] ?? ''])) {
             $n[$e['op']]++;
-            if (($e['ok'] ?? true) === false) $f[$e['op']]++;
+            if (!empty($e['err']))               $x[$e['op']]++;
+            elseif (($e['ok'] ?? true) === false) $f[$e['op']]++;
         } elseif (($e['t'] ?? '') === 'counter') {
             $counterEvents++;
             if (($e['key'] ?? '') === 'wuncorr') $wuncorr = (int) ($e['after'] ?? 0);
@@ -85,16 +87,17 @@ function diag_evidence_cards(array $events): array {
             else                                                                  $path  += $d;
         }
     }
-    $word = function (int $total, int $failed): string {
+    $word = function (int $total, int $failed, int $unfinished): string {
         if ($total === 0) return 'not run';
-        return $failed === 0 ? "clean ($total chunks)" : "FAILED ($failed of $total chunks)";
+        if ($failed > 0) return "FAILED ($failed of $total chunks)";
+        return $unfinished > 0 ? "did not complete ($unfinished of $total chunks)" : "clean ($total chunks)";
     };
     return [
         ['title'  => 'SCSI VERIFY',
-         'result' => $word($n['verify'], $f['verify']),
+         'result' => $word($n['verify'], $f['verify'], $x['verify']),
          'detail' => 'The drive reads and checks the blocks internally. Nothing crosses the SAS link, so a failure here is the media.'],
         ['title'  => 'SCSI READ',
-         'result' => $word($n['read'], $f['read']),
+         'result' => $word($n['read'], $f['read'], $x['read']),
          'detail' => 'The same blocks moved over the wire. Clean VERIFY with a failing READ is a transport fault.'],
         ['title'  => 'Counter movement',
          // Tri-state, not boolean: no counter event at all means the counters
@@ -133,7 +136,9 @@ function diag_ranges_rows(array $events, array $sense, ?int $maxCmdAge): array {
         }
         $ranges[$key]['n'] = max($ranges[$key]['n'], (int) ($e['n'] ?? 0));
         $op = $e['op'] ?? '';
-        if ($op === 'verify' || $op === 'read') {
+        if (!empty($e['err'])) {
+            $ranges[$key]['err'][$op] = true;
+        } elseif ($op === 'verify' || $op === 'read') {
             $okSoFar = $ranges[$key][$op];
             $thisOk  = ($e['ok'] ?? true) !== false;
             $ranges[$key][$op] = $okSoFar === null ? $thisOk : ($okSoFar && $thisOk);
@@ -151,9 +156,9 @@ function diag_ranges_rows(array $events, array $sense, ?int $maxCmdAge): array {
     $rows = [];
     ksort($ranges, SORT_NUMERIC);
     foreach ($ranges as $r) {
-        $say = fn(?bool $v) => $v === null ? 'not run' : ($v ? 'clean' : 'FAILED');
-        $rows[] = [(string) $r['lba'], (string) $r['n'],
-                   $say($r['verify']), $say($r['read']), $evidence];
+        $say = fn(string $op) => $r[$op] === false ? 'FAILED'
+             : (isset($r['err'][$op]) ? 'did not complete' : ($r[$op] === null ? 'not run' : 'clean'));
+        $rows[] = [(string) $r['lba'], (string) $r['n'], $say('verify'), $say('read'), $evidence];
     }
     return $rows;
 }
@@ -194,7 +199,7 @@ function diag_next_steps(string $verdict, bool $arrayDisk): array {
     }
     if ($verdict === 'UNRESOLVED') {
         return [
-            'Install sg3_utils, then run Diagnose again: VERIFY is what tells a media fault from a link fault.',
+            'Run Diagnose again. If sg3_utils is missing, install it first: VERIFY is what tells a media fault from a link fault.',
             'Do not replace the drive or the cable on this result alone.',
         ];
     }
