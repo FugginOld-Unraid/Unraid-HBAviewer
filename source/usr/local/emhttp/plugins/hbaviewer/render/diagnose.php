@@ -47,8 +47,8 @@ function diag_verdict_words(string $v): array {
             'lead'  => 'Every tested block read cleanly. The fault did not reproduce — re-run under load, or enable the full-surface scan.',
         ];
         case 'UNRESOLVED': return [
-            'title' => 'UNRESOLVED — a read failed, cause unknown',
-            'lead'  => 'A block could not be read, and sg3_utils is missing, so no SCSI VERIFY could tell the drive\'s media from the link to it.',
+            'title' => 'UNRESOLVED — the test could not decide',
+            'lead'  => 'Either a block could not be read and no SCSI VERIFY was available to tell the drive\'s media from the link to it, or VERIFY did not complete. This is not a clean result.',
         ];
         case 'STANDBY': return [
             'title' => 'Left asleep — not tested',
@@ -71,11 +71,13 @@ function diag_verdict_words(string $v): array {
 function diag_evidence_cards(array $events): array {
     $n = ['verify' => 0, 'read' => 0];
     $f = ['verify' => 0, 'read' => 0];
+    $x = ['verify' => 0, 'read' => 0];   // did not complete: says nothing either way
     $media = 0; $path = 0; $counterEvents = 0; $wuncorr = null;
     foreach ($events as $e) {
         if (($e['t'] ?? '') === 'chunk' && isset($n[$e['op'] ?? ''])) {
             $n[$e['op']]++;
-            if (($e['ok'] ?? true) === false) $f[$e['op']]++;
+            if (!empty($e['err']))               $x[$e['op']]++;
+            elseif (($e['ok'] ?? true) === false) $f[$e['op']]++;
         } elseif (($e['t'] ?? '') === 'counter') {
             $counterEvents++;
             if (($e['key'] ?? '') === 'wuncorr') $wuncorr = (int) ($e['after'] ?? 0);
@@ -85,16 +87,17 @@ function diag_evidence_cards(array $events): array {
             else                                                                  $path  += $d;
         }
     }
-    $word = function (int $total, int $failed): string {
+    $word = function (int $total, int $failed, int $unfinished): string {
         if ($total === 0) return 'not run';
-        return $failed === 0 ? "clean ($total chunks)" : "FAILED ($failed of $total chunks)";
+        if ($failed > 0) return "FAILED ($failed of $total chunks)";
+        return $unfinished > 0 ? "did not complete ($unfinished of $total chunks)" : "clean ($total chunks)";
     };
     return [
         ['title'  => 'SCSI VERIFY',
-         'result' => $word($n['verify'], $f['verify']),
+         'result' => $word($n['verify'], $f['verify'], $x['verify']),
          'detail' => 'The drive reads and checks the blocks internally. Nothing crosses the SAS link, so a failure here is the media.'],
         ['title'  => 'SCSI READ',
-         'result' => $word($n['read'], $f['read']),
+         'result' => $word($n['read'], $f['read'], $x['read']),
          'detail' => 'The same blocks moved over the wire. Clean VERIFY with a failing READ is a transport fault.'],
         ['title'  => 'Counter movement',
          // Tri-state, not boolean: no counter event at all means the counters
@@ -133,7 +136,9 @@ function diag_ranges_rows(array $events, array $sense, ?int $maxCmdAge): array {
         }
         $ranges[$key]['n'] = max($ranges[$key]['n'], (int) ($e['n'] ?? 0));
         $op = $e['op'] ?? '';
-        if ($op === 'verify' || $op === 'read') {
+        if (!empty($e['err'])) {
+            $ranges[$key]['err'][$op] = true;
+        } elseif ($op === 'verify' || $op === 'read') {
             $okSoFar = $ranges[$key][$op];
             $thisOk  = ($e['ok'] ?? true) !== false;
             $ranges[$key][$op] = $okSoFar === null ? $thisOk : ($okSoFar && $thisOk);
@@ -151,9 +156,9 @@ function diag_ranges_rows(array $events, array $sense, ?int $maxCmdAge): array {
     $rows = [];
     ksort($ranges, SORT_NUMERIC);
     foreach ($ranges as $r) {
-        $say = fn(?bool $v) => $v === null ? 'not run' : ($v ? 'clean' : 'FAILED');
-        $rows[] = [(string) $r['lba'], (string) $r['n'],
-                   $say($r['verify']), $say($r['read']), $evidence];
+        $say = fn(string $op) => $r[$op] === false ? 'FAILED'
+             : (isset($r['err'][$op]) ? 'did not complete' : ($r[$op] === null ? 'not run' : 'clean'));
+        $rows[] = [(string) $r['lba'], (string) $r['n'], $say('verify'), $say('read'), $evidence];
     }
     return $rows;
 }
@@ -194,7 +199,7 @@ function diag_next_steps(string $verdict, bool $arrayDisk): array {
     }
     if ($verdict === 'UNRESOLVED') {
         return [
-            'Install sg3_utils, then run Diagnose again: VERIFY is what tells a media fault from a link fault.',
+            'Run Diagnose again. If sg3_utils is missing, install it first: VERIFY is what tells a media fault from a link fault.',
             'Do not replace the drive or the cable on this result alone.',
         ];
     }
@@ -376,54 +381,53 @@ function renderDiagRepair(array $in): string {
     return $out . '</div>';
 }
 
-/* Worst-first, because the whole point of the list is to put the drive you
-   should look at next at the top. Unassigned drives are their own group: a
-   disk the array does not know about is a different kind of fact from Disk 1,
-   and mixing them implies the column means one thing when it means two. */
-const DIAG_BADGE_RANK = ['MEDIA' => 0, 'TRANSPORT' => 1, 'UNRESOLVED' => 1, 'SCANNING' => 2,
-                         'CLEAN' => 3, 'STANDBY' => 4, 'POWER_UNKNOWN' => 4];
+/* Where a drive sits on Unraid's Main page: parity, parity2, the data disks by
+   number, the pools, then the boot flash. Pools tie, so the stable sort keeps
+   them in disks.ini order, which is the Main page's. */
+function diag_slot_order(string $role): array {
+    if (preg_match('/^Parity(?: (\d+))?$/', $role, $m)) return [0, (int) ($m[1] ?? 1)];
+    if (preg_match('/^Disk (\d+)$/', $role, $m))        return [1, (int) $m[1]];
+    return [$role === 'Flash' ? 3 : 2, 0];
+}
 
+/* Listed as the Main page lists them, so a drive is where the user already
+   looks for it. Unassigned drives are their own group: a disk the array does
+   not know about is a different kind of fact from Disk 1. */
 function renderDiagDriveList(array $drives, array $verdicts, ?string $diagBusy = null): string {
     $group = ['assigned' => [], 'unassigned' => []];
     foreach ($drives as $d) {
         $dev = (string) ($d['dev'] ?? '');
         if ($dev === '') continue;
-        $badge = (string) ($verdicts[$dev] ?? 'CLEAN');
-        $row   = ['dev' => $dev, 'role' => (string) ($d['role'] ?? ''), 'badge' => $badge,
-                  'rank' => DIAG_BADGE_RANK[$badge] ?? 9];
+        $row = ['dev' => $dev, 'role' => (string) ($d['role'] ?? ''),
+                'badge' => (string) ($verdicts[$dev] ?? 'CLEAN')];
         $group[$row['role'] === '' ? 'unassigned' : 'assigned'][] = $row;
     }
-    $sorter = fn(array $a, array $b) => $a['rank'] === $b['rank']
-        ? strcmp($a['dev'], $b['dev'])
-        : $a['rank'] <=> $b['rank'];
-    usort($group['assigned'],   $sorter);
-    usort($group['unassigned'], $sorter);
+    usort($group['assigned'], fn(array $a, array $b) => diag_slot_order($a['role']) <=> diag_slot_order($b['role']));
+    usort($group['unassigned'], fn(array $a, array $b) => strcmp($a['dev'], $b['dev']));
 
     $render = function (string $heading, array $rows) use ($diagBusy): string {
         if ($rows === []) return '';
         $out = '<p class="lu-muted" style="font-size:12px;margin:6px 0 2px">'
              . htmlspecialchars($heading) . '</p>';
+        // A finding stands out by colour and says what to do; the rest stay plain.
+        $findings = ['MEDIA'      => ['fault', 'Drive fault: plan a replacement'],
+                     'TRANSPORT'  => ['doubt', 'Link fault: check cable or slot'],
+                     'UNRESOLVED' => ['doubt', 'Test inconclusive: run it again']];
         foreach ($rows as $r) {
+            [$tone, $note] = $findings[$r['badge']] ?? ['', ''];
             $out .= '<p>' . diag_button($r['dev'], $diagBusy) . ' '
                   . '<code>' . htmlspecialchars($r['dev']) . '</code> '
                   . ($r['role'] !== '' ? htmlspecialchars($r['role']) . ' ' : '')
-                  . '<span class="lu-diag-pill">' . htmlspecialchars($r['badge']) . '</span></p>';
+                  . '<span class="lu-diag-pill' . ($tone !== '' ? " $tone" : '') . '">'
+                  . htmlspecialchars($r['badge']) . '</span>'
+                  . ($note !== '' ? " <span class=\"lu-diag-note $tone\">$note</span>" : '') . '</p>';
         }
         return $out;
     };
-    /* Worst-first at the GROUP level too: whichever group contains the single
-       worst drive on the page renders first, so the drive you should look at
-       next is always the first row on the screen -- not just first within its
-       own group. A fixed "assigned always above unassigned" order would bury
-       a failing unassigned disk under a page of healthy array drives. */
-    $minRank = fn(array $rows) => $rows === [] ? PHP_INT_MAX : min(array_column($rows, 'rank'));
-    $order = $minRank($group['assigned']) <= $minRank($group['unassigned'])
-        ? [['Array and pool', $group['assigned']], ['Unassigned', $group['unassigned']]]
-        : [['Unassigned', $group['unassigned']], ['Array and pool', $group['assigned']]];
     /* The Diagnose page's own message: why every Diagnose button is disabled.
        Read in page order; a region inserted via innerHTML is not announced. */
     $out = $diagBusy === null ? ''
          : '<p class="lu-diag-hotzone" role="status">' . htmlspecialchars($diagBusy) . '</p>';
-    foreach ($order as [$heading, $rows]) $out .= $render($heading, $rows);
+    $out .= $render('Array and pool', $group['assigned']) . $render('Unassigned', $group['unassigned']);
     return $out;
 }

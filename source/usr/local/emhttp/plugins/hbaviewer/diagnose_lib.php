@@ -82,8 +82,8 @@ function diag_trim_runs(string $disk, int $keep, string $root = DIAG_ROOT): arra
    skipped while the mover or parity runs, a cancel, an engine crash), and
    reading only that run would hide an older MEDIA finding and show CLEAN. For
    the same reason a run that tested nothing (STANDBY, POWER_UNKNOWN), or read
-   only LBA 0 ('spot'), does not replace an older fault. UNRESOLVED (a READ
-   failed, no VERIFY to say why) is a fault, but a MEDIA or TRANSPORT behind it
+   only LBA 0 ('spot'), does not replace an older fault. UNRESOLVED (a test
+   that could not decide: see drive_triage.sh) is a fault, but a MEDIA or TRANSPORT behind it
    says more. A disk name is validated before it reaches the glob. */
 function diag_last_verdict(string $disk, string $root): ?string {
     return diag_badge_run($disk, $root)[1];

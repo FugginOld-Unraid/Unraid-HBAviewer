@@ -263,6 +263,8 @@ chmod +x "$STUBDIR/sg_verify"
 out=$(TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --surface --events "$EV")
 hasnt "an old sg3_utils does not use the big chunk" "$(cat "$EV")" '"n":32768'
 has   "and says why in the report"                  "$out" "sg3_utils"
+# Absence alone passes on a run that died in the surface path.
+has   "and the surface run reaches its verdict"     "$(cat "$EV")" '"t":"verdict"'
 
 # ── sg_verify that cannot report a version is treated as old. ─────────────
 cat > "$STUBDIR/sg_verify" <<'STUB'
@@ -275,6 +277,19 @@ chmod +x "$STUBDIR/sg_verify"
 : > "$EV"
 TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --surface --events "$EV" >/dev/null
 hasnt "an unparseable version is treated as old" "$(cat "$EV")" '"n":32768'
+has   "...and that run reaches its verdict too"  "$(cat "$EV")" '"t":"verdict"'
+
+# ── Real sg3_utils prints its version to stderr, not stdout. ─────────────
+cat > "$STUBDIR/sg_verify" <<'STUB'
+#!/bin/bash
+echo "sg_verify $*" >> "$STUB_ARGS"
+case "$1" in --version) echo "sg_verify: version: 1.30 20230623" >&2; exit 0 ;; esac
+exit "${STUB_VERIFY_RC:-0}"
+STUB
+chmod +x "$STUBDIR/sg_verify"
+: > "$EV"
+TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --surface --events "$EV" >/dev/null
+has "a version printed to stderr is read: big surface chunks" "$(cat "$EV")" '"n":32768,"op":"verify"'
 : > "$STUB_DMESG"
 
 # ── Never spin up a sleeping drive. ────────────────────────────────────────
@@ -533,7 +548,7 @@ vcountL3=$(grep -c '"v":"STANDBY"' "$EV")
 # is never triaged. With VERIFY failing as it would on a missing node, the
 # old queueing produced a false MEDIA verdict.
 : > "$EV"
-outM=$(STUB_VERIFY_RC=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --events "$EV")
+outM=$(STUB_VERIFY_RC=15 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all --events "$EV")
 hasnt "M: a disk the sweep skipped is not triaged" "$(cat "$ARGS")" "sg_verify"
 hasnt "M: ...and gets no verdict" "$(cat "$EV")" '"t":"verdict"'
 
@@ -609,7 +624,7 @@ has "the ledger path is named in the report when the flag is given" "$out" "bad-
 # own path.
 norm() { grep -v -E '^(started |results |finished |full report:)|bad-range ledger' "$1"; }
 seed 12345
-STUB_VERIFY_RC=1 STUB_READ_RC=1 TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all >/dev/null
+STUB_VERIFY_RC=3 STUB_READ_RC=1 TRIAGE_SKIP_DEV_CHECK=1 TRIAGE_SKIP_SELFTEST_WAIT=1 run --auto-triage --all >/dev/null
 RA=$(ls -1d "$WORK/out"/*/ | head -1)
 cp "${RA}report.txt" "$WORK/report-noflag.txt"
 cut -f1,3- "$WORK/out/baseline.tsv" > "$WORK/state-noflag.tsv"
@@ -619,7 +634,7 @@ leak=$(find "$WORK/out" -iname '*badrange*')
 [ -z "$leak" ] && ok "flag absent: no ledger or ledger record is written anywhere" \
                || bad "flag absent: no ledger or ledger record is written anywhere" "$leak"
 rm -f "$LEDGER"
-STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 RB=$(ls -1d "$WORK/brout"/*/ | head -1)
 d=$(diff <(norm "$WORK/report-noflag.txt") <(norm "${RB}report.txt"))
 [ -z "$d" ] && ok "the flag changes nothing in the report but its own ledger lines" \
@@ -641,7 +656,7 @@ rec() { local d; d=$(ls -1d "$WORK/brout"/*/ 2>/dev/null | head -1); cat "${d}ba
 # (an unskipped VPD header byte) still CONTAINS the serial.
 is() { [ "$2" = "$3" ] && ok "$1" || bad "$1" "want '$3', got '$2'"; }
 rm -f "$LEDGER"; seed 12345
-STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 is "VERIFY failed is recorded media, keyed by the drive's serial" "$(rec)" "$SX"$'\t10240\tmedia'
 hasnt "and never by the slot ID" "$(rec)" "manual"
 STUB_READ_RC=1 brun >/dev/null
@@ -660,13 +675,13 @@ is "no evidence: the 0:256 spot-check is recorded at chunk 0" "$(rec)" "$SX"$'\t
 seed 12345
 mkdir -p "$WORK/syscc/block/sdX/device"
 printf '\000\200\000\060  AB\000C\001D  ' > "$WORK/syscc/block/sdX/device/vpd_pg80"
-BR_SYS="$WORK/syscc" STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+BR_SYS="$WORK/syscc" STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 is "control bytes in the VPD serial are dropped from the key" "$(rec)" $'ABCD\t10240\tmedia'
 
 # No readable serial: evidence that cannot be tied to a drive is not filed
 # under one. One line says so; nothing is recorded.
 seed 12345
-out=$(BR_SYS="$WORK/nosys" STUB_VERIFY_RC=1 STUB_READ_RC=1 brun)
+out=$(BR_SYS="$WORK/nosys" STUB_VERIFY_RC=3 STUB_READ_RC=1 brun)
 n=$(printf '%s\n' "$out" | grep -c "no serial readable for /dev/sdX")
 [ "$n" -eq 1 ] && ok "no serial: the report says so, once" || bad "no serial: the report says so, once" "want 1 line, got $n"
 [ -z "$(rec)" ] && ok "no serial: nothing is recorded" || bad "no serial: nothing is recorded" "$(rec)"
@@ -697,18 +712,50 @@ seed 12345; : > "$EV"
 brun --events "$EV" >/dev/null
 has "a CLEAN of recorded ranges is a CLEAN" "$(cat "$EV")" '"v":"CLEAN"'
 hasnt "...and is not marked spot" "$(cat "$EV")" '"spot"'
-# The surface path needs an sg_verify that reports a version on stdout: without
-# one the run dies before its verdict, and an assertion about it proves nothing.
-SURF="$WORK/surfbin"; mkdir -p "$SURF"; cp "$STUBDIR"/* "$SURF/"
-cat > "$SURF/sg_verify" <<'STUB'
-#!/bin/bash
-case "$1" in --version) echo "sg_verify version: 1.48 20230228" ;; esac
-exit 0
-STUB
 : > "$STUB_DMESG"; : > "$EV"
-BR_BIN="$SURF" brun --surface --events "$EV" >/dev/null
+brun --surface --events "$EV" >/dev/null
 has "the surface run reaches a CLEAN verdict" "$(cat "$EV")" '"v":"CLEAN"'
 has "a surface scan VERIFYs only, so READ of LBA 0 alone is still spot" "$(cat "$EV")" '"spot":1'
+has "the surface scan's last chunk ends at the last block" "$(cat "$EV")" '"lba":1047332,"n":1244,'
+
+# Only a medium/hardware exit (3, 18) is the drive's media. Codes as
+# sg_decode_sense --err names them on Golem: 5 illegal request, 22 LBA out of
+# range (what a VERIFY past the end of sda returned); 124 is timeout(1).
+verdicts() { grep -o '"v":"[A-Z_]*"' "$EV" | cut -d'"' -f4; }
+for rc in 5 22 124; do
+    rm -f "$LEDGER"; seed 12345; : > "$EV"
+    STUB_VERIFY_RC=$rc brun --events "$EV" >/dev/null
+    is "VERIFY exit $rc with a clean READ is UNRESOLVED" "$(verdicts)" "UNRESOLVED"
+    is "...exit $rc records nothing in the ledger" "$(rec)" ""
+done
+has "...and its chunk is marked as not completed" "$(cat "$EV")" '"err":1'
+: > "$EV"
+STUB_VERIFY_RC=5 STUB_READ_RC=1 brun --events "$EV" >/dev/null
+is "VERIFY exit 5 + a failed READ is not TRANSPORT" "$(verdicts)" "UNRESOLVED"
+is "...and the range is recorded unresolved" "$(rec)" "$SX"$'\t10240\tunresolved'
+: > "$EV"
+STUB_VERIFY_RC=18 brun --events "$EV" >/dev/null
+is "VERIFY exit 18 is MEDIA" "$(verdicts)" "MEDIA"
+: > "$STUB_DMESG"; : > "$EV"
+STUB_VERIFY_RC=5 brun --surface --events "$EV" >/dev/null
+is "a surface scan that could not VERIFY is not CLEAN" "$(verdicts)" "UNRESOLVED"
+rm -f "$LEDGER"
+
+# A VERIFY that did not complete supports no claim about the link.
+seed 12345
+out=$(STUB_VERIFY_RC=5 STUB_READ_RC=1 brun)
+hasnt "a VERIFY that did not complete makes no claim about the link" "$out" "could not cross the link"
+has "...and the failed READ is still reported" "$out" "READ   failed"
+out=$(STUB_READ_RC=1 brun)
+has "VERIFY clean + READ failed still blames the link" "$out" "could not cross the link"
+out=$(STUB_VERIFY_RC=3 STUB_READ_RC=1 brun)
+hasnt "a failed VERIFY does not also blame the link" "$out" "could not cross the link"
+# Every logged sector past the end (a log line from another drive that had
+# this name): say so, rather than that none were logged.
+seed 2000000
+out=$(brun)
+has "logged sectors past the end are reported as such" "$out" "past the end of this disk"
+hasnt "...not as unrecorded" "$out" "no recorded failing sectors"
 rm -f "$LEDGER"; : > "$STUB_DMESG"
 
 # ── The ledger: only media confirms. ───────────────────────────────────────
@@ -716,7 +763,7 @@ row() { awk -F'\t' -v s="$SX" -v c="$1" '$1==s && $2==c' "$LEDGER" 2>/dev/null; 
 col() { row "$1" | cut -f"$2"; }
 
 rm -f "$LEDGER"; seed 12345
-STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 [ "$(col 10240 3)" = 1 ] && ok "a media range on a fresh ledger creates a row at confirm_count 1" \
                          || bad "a media range on a fresh ledger creates a row at confirm_count 1" "row: $(row 10240)"
 [ "$(col 10240 6)" = media ] && ok "and records last_class media" || bad "and records last_class media" "row: $(row 10240)"
@@ -724,7 +771,7 @@ run1=$(col 10240 4)
 # Each triage sleeps 1s (TRIAGE_SKIP_SELFTEST_WAIT), so the next run's
 # second-resolution STAMP is guaranteed to differ from run1.
 seed 12500    # shifted start offset, same 2048-block chunk
-STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 [ "$(wc -l < "$LEDGER")" -eq 1 ] && ok "a shifted start inside the same chunk updates the row, not a new one" \
                                  || bad "a shifted start inside the same chunk updates the row, not a new one" "$(cat "$LEDGER")"
 [ "$(col 10240 3)" = 2 ] && ok "a second media run makes it 2" || bad "a second media run makes it 2" "row: $(row 10240)"
@@ -772,7 +819,7 @@ brun >/dev/null
 # malformed line is dropped on rewrite, not fatal.
 printf 'not a row\nWDC_OTHER_SERIAL\t10240\t2\tr1\tr2\tmedia\t1\textra\n' > "$LEDGER"
 seed 12345
-STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 grep -qx $'WDC_OTHER_SERIAL\t10240\t2\tr1\tr2\tmedia\t1\textra' "$LEDGER" \
     && ok "another disk's row on the same chunk passes through byte for byte" \
     || bad "another disk's row on the same chunk passes through byte for byte" "$(cat "$LEDGER")"
@@ -782,7 +829,7 @@ grep -qx $'WDC_OTHER_SERIAL\t10240\t2\tr1\tr2\tmedia\t1\textra' "$LEDGER" \
 # A ledger path in a directory that does not exist (a CLI typo) must not
 # abort the run, and the engine must not create the directory.
 LEDGER_KEEP="$LEDGER"; LEDGER="$WORK/nodir/ledger.tsv"; seed 12345
-out=$(STUB_VERIFY_RC=1 brun); rc=$?
+out=$(STUB_VERIFY_RC=3 brun); rc=$?
 LEDGER="$LEDGER_KEEP"
 [ $rc -eq 0 ] && has "a ledger path in a missing directory does not abort the run" "$out" "finished" \
               || bad "a ledger path in a missing directory does not abort the run" "exit $rc"
@@ -792,7 +839,7 @@ has "and the failed write is reported as a warning" "$out" "could not write $WOR
 
 # No readable serial: a media run on a fresh ledger writes no ledger at all.
 rm -f "$LEDGER"; seed 12345
-BR_SYS="$WORK/nosys" STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+BR_SYS="$WORK/nosys" STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 [ ! -e "$LEDGER" ] && ok "no serial: a media run writes no ledger" \
                    || bad "no serial: a media run writes no ledger" "$(cat "$LEDGER")"
 
@@ -804,7 +851,7 @@ SWI="$WORK/disks.ini"
 printf '[disk1]\nname="disk1"\ndevice="sdX"\nstatus="DISK_OK"\nid="SLOT_X"\n[disk2]\nname="disk2"\ndevice="sdY"\nstatus="DISK_OK"\nid="SLOT_Y"\n' > "$SWI"
 printf 'kernel: sd 0:0:0:0: [sdX] tag#0 FAILED dev sdX, sector 12345 op 0x0\nkernel: sd 0:0:1:0: [sdY] tag#0 FAILED dev sdY, sector 12345 op 0x0\n' > "$STUB_DMESG"
 rm -f "$LEDGER"; : > "$ARGS"; rm -rf "$WORK/sweep"
-STUB_VERIFY_RC=1 STUB_READ_RC=1 PATH="$STUBDIR:$PATH" TRIAGE_SKIP_ROOT_CHECK=1 TRIAGE_SKIP_DEV_CHECK=1 \
+STUB_VERIFY_RC=3 STUB_READ_RC=1 PATH="$STUBDIR:$PATH" TRIAGE_SKIP_ROOT_CHECK=1 TRIAGE_SKIP_DEV_CHECK=1 \
     TRIAGE_SKIP_SELFTEST_WAIT=1 TRIAGE_SYSFS="$WORK/sys" TRIAGE_DISKS_INI="$SWI" \
     bash "$DT" --out "$WORK/sweep" --badrange-state "$LEDGER" --auto-triage --all >/dev/null 2>&1
 grep -q "^$SX"$'\t10240\t1\t' "$LEDGER" && grep -q $'^SERIALY00002\t10240\t1\t' "$LEDGER" \
@@ -824,10 +871,10 @@ exec "$REAL_AWK" "$@"
 STUB
 chmod +x "$BADAWK/awk"
 rm -f "$LEDGER"; seed 12345
-STUB_VERIFY_RC=1 STUB_READ_RC=1 brun >/dev/null
+STUB_VERIFY_RC=3 STUB_READ_RC=1 brun >/dev/null
 before=$(cat "$LEDGER")
 seed 20000
-out=$(REAL_AWK="$(command -v awk)" STUB_VERIFY_RC=1 STUB_READ_RC=1 BR_BIN="$BADAWK:$STUBDIR" brun)
+out=$(REAL_AWK="$(command -v awk)" STUB_VERIFY_RC=3 STUB_READ_RC=1 BR_BIN="$BADAWK:$STUBDIR" brun)
 [ -n "$before" ] && [ "$(cat "$LEDGER")" = "$before" ] && [ ! -e "$LEDGER.new" ] && has "a failed write leaves the existing ledger byte-identical, with a warning" "$out" "left unchanged" \
     || bad "a failed write leaves the existing ledger byte-identical, with a warning" "before: $before / after: $(cat "$LEDGER")"
 
@@ -880,6 +927,16 @@ PAD=2000; GAP=100000
 got=$(br_caller)
 [ "$got" = "8000:4000" ] && ok "P: build_ranges uses its own disk's block size, not the caller's" \
                          || bad "P: build_ranges uses its own disk's block size, not the caller's" "got '$got'"
+# A range is never VERIFYed past the end of the disk: the drive rejects it.
+blockdev() { echo 100000; }
+LBS_OF[sd512]=512
+echo 99500 > "$RUN/sectors-sd512.txt"
+got=$(build_ranges sd512)
+[ "$got" = "97500:2500" ] && ok "P: a range stops at the last block" || bad "P: a range stops at the last block" "got '$got'"
+echo 200000 > "$RUN/sectors-sd512.txt"
+got=$(build_ranges sd512)
+[ -z "$got" ] && ok "P: a logged sector past the end is dropped" || bad "P: a logged sector past the end is dropped" "got '$got'"
+unset -f blockdev
 
 echo
 [ $fail -eq 0 ] && { echo "drive_triage: all pass"; exit 0; } || { echo "drive_triage: FAILURES"; exit 1; }

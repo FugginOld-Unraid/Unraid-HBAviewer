@@ -123,6 +123,8 @@ than pick one. The drive's badge in the sidebar drive list reads
 finished verdict; it is not a link back to that result. The **Recent
 verdicts** card offers that instead, but only from within an already-open
 Verdict screen in the same page session — it does not survive a reload.
+A badge with a finding is coloured and says what to do: **MEDIA** in red,
+**TRANSPORT** and **UNRESOLVED** in amber.
 A run that tested nothing (**STANDBY** or **POWER_UNKNOWN**) does not replace an
 earlier media or link fault on the badge. Neither does a **CLEAN** run that read
 only LBA 0 because the kernel log named no failing sectors: that run's Verdict
@@ -130,9 +132,11 @@ screen says no fault reproduced, but it never reached the blocks the earlier run
 failed on. A clean run of recorded sectors does replace the fault. So does a
 reboot, which clears the run history.
 
-Without **sg3_utils** there is no SCSI VERIFY, and a failed READ ends as
-**UNRESOLVED**: something could not be read, but not whether the drive or the
-link is at fault. Install sg3_utils and run Diagnose again.
+**UNRESOLVED** means the test could not decide, and is not a clean result. It
+ends a run in two cases. Without **sg3_utils** there is no SCSI VERIFY, so a
+failed READ cannot be traced to the drive or the link. And a VERIFY can fail to
+complete (rejected, timed out, reset): only a medium or hardware error from the
+drive counts as **MEDIA**.
 
 **Cancel stops the whole job**, not just the script that launched it — it
 signals the entire process group, so an `sg_verify` or `sg_read` still

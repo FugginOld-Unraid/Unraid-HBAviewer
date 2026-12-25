@@ -13,6 +13,21 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="&icon;" support="https://github.com/FugginOld-Unraid/Unraid-HBAviewer/issues">
 
 <CHANGES>
+###2026.12.24.2###
+**Fixed**
+- **Diagnose could report a healthy drive as MEDIA.** A test command that
+  timed out, was rejected or ran past the end of the drive counted as bad
+  media. Now only a medium or hardware error reported by the drive does;
+  anything else ends as **UNRESOLVED**. If an earlier version showed MEDIA on a
+  drive, run Diagnose again and read that result before replacing anything.
+  The old badge can stay until the server reboots.
+- **A full-surface scan run from the command line now ends with a verdict.**
+
+**Changed**
+- **The Diagnose drive list follows the Main page's order**: parity, data disks
+  by number, then pools. A drive with a fault no longer moves to the top.
+- **A drive with a fault stands out in that list.** MEDIA shows in red,
+  TRANSPORT and UNRESOLVED in amber, each with a note on what to do.
 ###2026.12.24.1###
 **Fixed**
 - **The dashboard card's "Last read" now shows when the controller was read**,

@@ -214,9 +214,10 @@ tri_emit() {  # $1 = complete JSON object body, without braces
 tri_phase() {  # disk phase lba_total
     tri_emit "\"t\":\"phase\",\"disk\":\"$(tri_esc "$1")\",\"phase\":\"$2\",\"lba_total\":${3:-0}"
 }
-tri_chunk() {  # lba n op ms ok(0|1)
+tri_chunk() {  # lba n op ms ok(0|1) [1 = did not complete]
     local b=false; [[ "$5" == "1" ]] && b=true
-    tri_emit "\"t\":\"chunk\",\"lba\":$1,\"n\":$2,\"op\":\"$3\",\"ms\":$4,\"ok\":$b"
+    local e=""; [[ "${6:-0}" == "1" ]] && e=',"err":1'
+    tri_emit "\"t\":\"chunk\",\"lba\":$1,\"n\":$2,\"op\":\"$3\",\"ms\":$4,\"ok\":$b$e"
 }
 tri_counter() {  # key before after
     tri_emit "\"t\":\"counter\",\"key\":\"$1\",\"before\":$2,\"after\":$3"
@@ -262,12 +263,12 @@ tri_ver_num() { awk -F. '{ printf "%d%03d", $1, $2 }' <<< "${1%%[!0-9.]*}"; }
 
 tri_surface_chunk() {
     local v
-    v="$(sg_verify --version 2>/dev/null | grep -o '[0-9]\+\.[0-9]\+' | head -1)"
+    v="$(sg_verify --version 2>&1 | grep -o '[0-9]\+\.[0-9]\+' | head -1)"
     if [[ -n "$v" ]] && [[ "$(tri_ver_num "$v")" -ge "$(tri_ver_num "$SG_MIN_VER")" ]]; then
         printf '%s' "$SURFACE_CHUNK"
         return 0
     fi
-    warn "sg3_utils ${v:-unreadable} is below $SG_MIN_VER -- surface scan falls back to $CHUNK-block chunks (slower, same result)"
+    warn "sg3_utils ${v:-unreadable} is below $SG_MIN_VER -- surface scan falls back to $CHUNK-block chunks (slower, same result)" >&2   # stdout is the chunk size
     printf '%s' "$CHUNK"
 }
 
@@ -663,15 +664,23 @@ sect "FAILURE RANGES"
 build_ranges() {
     # Two locals: every word of one `local` is expanded before any is
     # assigned, so ${LBS_OF[$dev]} there would read the CALLER's $dev.
-    local dev="$1" div
+    local dev="$1" div total
     div=$(( ${LBS_OF[$dev]:-512} / 512 ))
     [[ "$div" -lt 1 ]] && div=1
-    awk -v div="$div" -v pad="$PAD" -v gap="$GAP" '
+    # A VERIFY past the last block is rejected by the drive. 0 = size unknown.
+    total="$(blockdev --getsz "/dev/$dev" 2>/dev/null)"
+    total=$(( ${total:-0} / div ))
+    awk -v div="$div" -v pad="$PAD" -v gap="$GAP" -v max="$total" '
+        function emit(    a, n) {
+            a = (s>pad ? s-pad : 0); n = (e-s)+2*pad
+            if (max>0 && a+n>max) n = max-a
+            if (n>0) { printf "%s%d:%d", sep, a, n; sep="," }
+        }
         { lba = int($1 / div)
           if (NR==1) { s=lba; e=lba; next }
-          if (lba - e > gap) { printf "%d:%d,", (s>pad?s-pad:0), (e-s)+2*pad; s=lba }
+          if (lba - e > gap) { emit(); s=lba }
           e=lba }
-        END { if (NR>0) printf "%d:%d", (s>pad?s-pad:0), (e-s)+2*pad }
+        END { if (NR>0) emit() }
     ' "$RUN/sectors-$dev.txt"
 }
 
@@ -692,23 +701,31 @@ done
 #  DEEP TRIAGE
 # ============================================================================
 
+# 0 clean, 1 the drive reported a medium or hardware error (sg3_utils exit 3,
+# or 18 with info), 2 a VERIFY did not complete for any other reason -- which
+# says nothing about the media.
 run_verify() {
-    local dev="$1" start="$2" count="$3" chunk="${4:-$CHUNK}" pos=0 n rc fails=0
+    local dev="$1" start="$2" count="$3" chunk="${4:-$CHUNK}" pos=0 n rc fails=0 errs=0
     while [[ $pos -lt $count ]]; do
         n=$(( count - pos )); [[ $n -gt $chunk ]] && n=$chunk
-        local t0 ms cok=1
+        local t0 ms cok=1 cerr=0
         t0="$(tri_now_ms)"
-        if ! timeout 120 sg_verify --16 --vrprotect=0 --lba=$(( start + pos )) \
-            --count=$n "/dev/$dev" >> "$RUN/verify-$dev.txt" 2>&1; then
-            rc=$?; fails=$(( fails + 1 )); cok=0
-            echo "VERIFY FAIL lba=$(( start + pos )) count=$n rc=$rc" >> "$RUN/verify-fail-$dev.txt"
-        fi
+        timeout 120 sg_verify --16 --vrprotect=0 --lba=$(( start + pos )) \
+            --count=$n "/dev/$dev" >> "$RUN/verify-$dev.txt" 2>&1 || {
+            rc=$?; cok=0
+            case $rc in
+                3|18) fails=$(( fails + 1 )) ;;
+                *)    errs=$(( errs + 1 )); cerr=1 ;;
+            esac
+            echo "VERIFY FAIL lba=$(( start + pos )) count=$n rc=$rc" >> "$RUN/verify-fail-$dev.txt"; }
         ms=$(( $(tri_now_ms) - t0 ))
-        tri_chunk "$(( start + pos ))" "$n" verify "$ms" "$cok"
+        tri_chunk "$(( start + pos ))" "$n" verify "$ms" "$cok" "$cerr"
         pos=$(( pos + n ))
         [[ "$THROTTLE" != "0" ]] && sleep "$THROTTLE"
     done
-    return $(( fails > 0 ))
+    [[ $fails -gt 0 ]] && return 1
+    [[ $errs -gt 0 ]] && return 2
+    return 0
 }
 
 run_read() {
@@ -776,7 +793,7 @@ br_serial() {  # dev
 # sas-bench's discriminate() makes, applied per range instead of per disk.
 #   media        VERIFY failed (READ either way) -- the drive's own platters
 #   transport    VERIFY clean, READ failed       -- the link, not the drive
-#   unresolved   no VERIFY (HAVE_SG=0), READ failed
+#   unresolved   no VERIFY (none available, or it did not complete), READ failed
 #   intermittent nothing failed this run
 br_class() {  # have_sg verify_failed read_failed
     if [[ "$1" -eq 1 && "$2" -eq 1 ]]; then echo media
@@ -819,7 +836,7 @@ triage_disk() {
         tri_left_alone "$name" "$dev"; return 0
     fi
     local dmark; dmark="$(dmesg | wc -l)"
-    local ranges vfail=0 rfail=0 vran=0 spot=""
+    local ranges vfail=0 verr=0 rfail=0 vran=0 spot=""
     # Ledger key: the drive's serial (br_serial). No serial, no rows --
     # evidence that cannot be tied to a drive must not be filed under one.
     local brser=""
@@ -833,35 +850,42 @@ triage_disk() {
     else
         ranges="0:256"
         spot='"spot":1'   # a CLEAN from this must not retire an older fault
-        info "no recorded failing sectors; spot-checking LBA 0 only"
+        if [[ -s "$RUN/sectors-$dev.txt" ]]; then
+            info "the logged failing sectors are past the end of this disk; spot-checking LBA 0 only"
+        else
+            info "no recorded failing sectors; spot-checking LBA 0 only"
+        fi
     fi
     info "ranges: $ranges"
 
     tri_phase "$name" targeted 0
     IFS=',' read -ra RL <<< "$ranges"
     for r in "${RL[@]}"; do
-        local rs="${r%%:*}" rc="${r##*:}" rv=0 rr=0
+        local rs="${r%%:*}" rc="${r##*:}" rv=0 re=0 rr=0
         log "  LBA $rs +$rc"
         if [[ $HAVE_SG -eq 1 ]]; then
             vran=1
-            if run_verify "$dev" "$rs" "$rc"; then
-                ok "  VERIFY clean -- drive read these blocks internally"
-            else
-                bad "  VERIFY failed -- drive cannot read its own media here"; vfail=1; rv=1
-            fi
+            run_verify "$dev" "$rs" "$rc"
+            case $? in
+                0) ok "  VERIFY clean -- drive read these blocks internally" ;;
+                1) bad "  VERIFY failed -- drive cannot read its own media here"; vfail=1; rv=1 ;;
+                *) warn "  VERIFY did not complete -- says nothing about the media"; verr=1; re=1 ;;
+            esac
         fi
         if run_read "$dev" "$rs" "$rc"; then
             ok "  READ   clean"
         else
-            if [[ $HAVE_SG -eq 1 ]]; then bad "  READ   failed -- blocks could not cross the link"
+            if [[ $HAVE_SG -eq 1 && $re -eq 0 && $rv -eq 0 ]]; then bad "  READ   failed -- blocks could not cross the link"
             else bad "  READ   failed"; fi
             rfail=1; rr=1
         fi
         # Rounded DOWN to its CHUNK: a region key for matching the same defect
         # across runs, never a write address (the range starts PAD below the
         # failing sector, so this chunk may precede it).
-        [[ -n "$brser" ]] && printf '%s\t%s\t%s\n' "$brser" \
-            "$(( rs / CHUNK * CHUNK ))" "$(br_class "$HAVE_SG" "$rv" "$rr")" >> "$RUN/badranges-run.tsv"
+        # A VERIFY that did not complete counts as no VERIFY; with a clean READ
+        # there is then nothing to record.
+        [[ -n "$brser" ]] && ! (( re && ! rr )) && printf '%s\t%s\t%s\n' "$brser" \
+            "$(( rs / CHUNK * CHUNK ))" "$(br_class "$(( HAVE_SG && ! re ))" "$rv" "$rr")" >> "$RUN/badranges-run.tsv"
     done
 
     if [[ "$SURFACE_SCAN" == "yes" && $HAVE_SG -eq 1 ]]; then
@@ -872,7 +896,8 @@ triage_disk() {
         tri_phase "$name" surface "$total"
         step=$(( total / 20 ))
         for i in $(seq 0 19); do
-            run_verify "$dev" $(( i * step )) "$step" "$schunk" || vfail=1
+            run_verify "$dev" $(( i * step )) $(( i < 19 ? step : total - 19 * step )) "$schunk"
+            case $? in 1) vfail=1 ;; 2) verr=1 ;; esac
             info "  $(( (i+1) * 5 ))% ($(date +%H:%M:%S))"
         done
     fi
@@ -939,7 +964,7 @@ triage_disk() {
 
     log ""
     tri_phase "$name" verdict 0
-    if [[ $vran -eq 1 && $vfail -eq 0 && $rfail -eq 1 ]]; then
+    if [[ $vran -eq 1 && $vfail -eq 0 && $verr -eq 0 && $rfail -eq 1 ]]; then
         bad "$name VERDICT: TRANSPORT"
         info "the drive read these blocks fine internally but they could not"
         info "cross the link. The platters are not the problem."
@@ -953,12 +978,13 @@ triage_disk() {
         info "the drive cannot read its own platters here. Plan replacement."
         SUMMARY+=("$name ($dev): MEDIA -- replace")
         tri_verdict "$name" MEDIA "verify failed on the drive's own media"
-    elif [[ $rfail -eq 1 ]]; then   # no VERIFY ran (HAVE_SG=0): cause unknown
+    elif [[ $rfail -eq 1 || $verr -eq 1 ]]; then   # cannot tell, and not clean
+        local why="read failed; no VERIFY (sg3_utils missing)"
+        [[ $verr -eq 1 ]] && why="VERIFY did not complete; see verify-fail-$dev.txt"
         bad "$name VERDICT: UNRESOLVED"
-        info "a read failed, and without sg3_utils the media cannot be told from the link."
-        info "next: install sg3_utils and re-run."
-        SUMMARY+=("$name ($dev): UNRESOLVED -- read failed, sg3_utils missing")
-        tri_verdict "$name" UNRESOLVED "read failed; no VERIFY (sg3_utils missing)"
+        info "$why"
+        SUMMARY+=("$name ($dev): UNRESOLVED -- $why")
+        tri_verdict "$name" UNRESOLVED "$why"
     else
         if [[ "$verdict" == "clean" ]]; then
             # Nothing was on record: only the spot-check was read, so there
