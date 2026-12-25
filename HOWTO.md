@@ -123,6 +123,8 @@ than pick one. The drive's badge in the sidebar drive list reads
 finished verdict; it is not a link back to that result. The **Recent
 verdicts** card offers that instead, but only from within an already-open
 Verdict screen in the same page session — it does not survive a reload.
+A badge with a finding is coloured and says what to do: **MEDIA** in red,
+**TRANSPORT** and **UNRESOLVED** in amber.
 A run that tested nothing (**STANDBY** or **POWER_UNKNOWN**) does not replace an
 earlier media or link fault on the badge. Neither does a **CLEAN** run that read
 only LBA 0 because the kernel log named no failing sectors: that run's Verdict

@@ -409,11 +409,18 @@ function renderDiagDriveList(array $drives, array $verdicts, ?string $diagBusy =
         if ($rows === []) return '';
         $out = '<p class="lu-muted" style="font-size:12px;margin:6px 0 2px">'
              . htmlspecialchars($heading) . '</p>';
+        // A finding stands out by colour and says what to do; the rest stay plain.
+        $findings = ['MEDIA'      => ['fault', 'Drive fault: plan a replacement'],
+                     'TRANSPORT'  => ['doubt', 'Link fault: check cable or slot'],
+                     'UNRESOLVED' => ['doubt', 'Test inconclusive: run it again']];
         foreach ($rows as $r) {
+            [$tone, $note] = $findings[$r['badge']] ?? ['', ''];
             $out .= '<p>' . diag_button($r['dev'], $diagBusy) . ' '
                   . '<code>' . htmlspecialchars($r['dev']) . '</code> '
                   . ($r['role'] !== '' ? htmlspecialchars($r['role']) . ' ' : '')
-                  . '<span class="lu-diag-pill">' . htmlspecialchars($r['badge']) . '</span></p>';
+                  . '<span class="lu-diag-pill' . ($tone !== '' ? " $tone" : '') . '">'
+                  . htmlspecialchars($r['badge']) . '</span>'
+                  . ($note !== '' ? " <span class=\"lu-diag-note $tone\">$note</span>" : '') . '</p>';
         }
         return $out;
     };

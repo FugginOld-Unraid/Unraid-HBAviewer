@@ -219,6 +219,19 @@ preg_match_all('~<code>([a-z]+)</code>~', $main, $mo);
 check('drives are listed in Main page order, faults in place',
       $mo[1] === ['sdb', 'sdc', 'sdd', 'sde', 'sdg', 'sdf', 'sda', 'sdz']);
 
+/* A drive with a finding stands out by colour AND words; the rest are plain. */
+$row = fn(string $v) => renderDiagDriveList([['dev' => 'sdb', 'role' => 'Disk 1']], ['sdb' => $v]);
+foreach (['MEDIA'      => ['fault', 'Drive fault: plan a replacement'],
+          'TRANSPORT'  => ['doubt', 'Link fault: check cable or slot'],
+          'UNRESOLVED' => ['doubt', 'Test inconclusive: run it again']] as $v => [$tone, $note]) {
+    check("$v is coloured and says what to do",
+          str_contains($row($v), "lu-diag-pill $tone\">$v<") && str_contains($row($v), ">$note<"));
+}
+foreach (['CLEAN', 'STANDBY', 'POWER_UNKNOWN', 'SCANNING'] as $v) {
+    check("$v has no colour and no note",
+          str_contains($row($v), "lu-diag-pill\">$v<") && !str_contains($row($v), 'lu-diag-note'));
+}
+
 /* ── the Phase 1 bug this phase fixes: parity and pool are ASSIGNED ─────────
    End to end through diag_array_disk(): a MEDIA verdict on a parity or pool
    disk must get the rebuild advice, never "not assigned to the array or a
