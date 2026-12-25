@@ -124,6 +124,11 @@ check('and reports how many',                     z && z.n === 3);
 // would split a zone in half around the one block that failed outright.
 const z2 = HZ([cell(0,900,true), cell(64,1,false), cell(128,800,true)], 3);
 check('a failed chunk counts toward the run', z2 !== null && z2.n === 3);
+// A VERIFY that did not complete ('err') says nothing about the disk: it is
+// neither unreadable nor part of a hot zone.
+check('an unchecked chunk has its own bucket', B(900, false, true) === 'lu-bnone');
+const ne = (lba) => ({ lba, ms: 900, ok: false, err: true });
+check('unchecked chunks are not a hot zone', HZ([ne(0), ne(64), ne(128)], 3) === null);
 
 /* ── the interpretation sentence ────────────────────────────────────────── */
 const I = sandbox.luDiagInterp;
@@ -213,6 +218,13 @@ async function tail() {
     sandbox.luDiagPause();
     check('resuming redraws the map with the event that arrived while paused',
           els.get('diag-map')._html.includes('lu-diag-cell'));
+    esInstances[1].onmessage({
+        data: JSON.stringify({ t: 'chunk', lba: 704, n: 64, ms: 5, ok: false, err: 1, op: 'verify' }),
+        lastEventId: '90',
+    });
+    const hist = els.get('diag-hist')._html;
+    check('the histogram counts an unchecked chunk as not checked, not unreadable',
+          /not checked<\/span><span[^>]*><\/span> 1</.test(hist) && /unreadable<\/span><span[^>]*><\/span> 0</.test(hist));
 
     // Blocking (round 2): a refused start must not tear down the CURRENT,
     // still-running job's view. Job A starts, gets rendered content, then a

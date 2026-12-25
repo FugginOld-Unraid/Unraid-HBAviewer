@@ -793,7 +793,7 @@ br_serial() {  # dev
 # sas-bench's discriminate() makes, applied per range instead of per disk.
 #   media        VERIFY failed (READ either way) -- the drive's own platters
 #   transport    VERIFY clean, READ failed       -- the link, not the drive
-#   unresolved   no VERIFY (HAVE_SG=0), READ failed
+#   unresolved   no VERIFY (none available, or it did not complete), READ failed
 #   intermittent nothing failed this run
 br_class() {  # have_sg verify_failed read_failed
     if [[ "$1" -eq 1 && "$2" -eq 1 ]]; then echo media
@@ -850,7 +850,11 @@ triage_disk() {
     else
         ranges="0:256"
         spot='"spot":1'   # a CLEAN from this must not retire an older fault
-        info "no recorded failing sectors; spot-checking LBA 0 only"
+        if [[ -s "$RUN/sectors-$dev.txt" ]]; then
+            info "the logged failing sectors are past the end of this disk; spot-checking LBA 0 only"
+        else
+            info "no recorded failing sectors; spot-checking LBA 0 only"
+        fi
     fi
     info "ranges: $ranges"
 
@@ -871,7 +875,7 @@ triage_disk() {
         if run_read "$dev" "$rs" "$rc"; then
             ok "  READ   clean"
         else
-            if [[ $HAVE_SG -eq 1 ]]; then bad "  READ   failed -- blocks could not cross the link"
+            if [[ $HAVE_SG -eq 1 && $re -eq 0 && $rv -eq 0 ]]; then bad "  READ   failed -- blocks could not cross the link"
             else bad "  READ   failed"; fi
             rfail=1; rr=1
         fi

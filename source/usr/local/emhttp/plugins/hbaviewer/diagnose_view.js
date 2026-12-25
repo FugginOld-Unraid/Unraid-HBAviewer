@@ -28,7 +28,8 @@
        and folding it into ">=500 ms" would hide a failure inside a slowness. */
     var BUCKETS = [[5, 'lu-b5'], [20, 'lu-b20'], [50, 'lu-b50'],
                    [150, 'lu-b150'], [500, 'lu-b500']];
-    window.luDiagBucket = function (ms, ok) {
+    window.luDiagBucket = function (ms, ok, err) {
+        if (err) return 'lu-bnone';   // not checked: says nothing about the disk
         if (!ok) return 'lu-bbad';
         for (var i = 0; i < BUCKETS.length; i++) {
             if (ms < BUCKETS[i][0]) return BUCKETS[i][1];
@@ -49,7 +50,7 @@
         var best = null, run = null, i, c, hot;
         for (i = 0; i < cells.length; i++) {
             c = cells[i];
-            hot = (c.ok === false) || (c.ms >= SLOW_MS);
+            hot = !c.err && ((c.ok === false) || (c.ms >= SLOW_MS));
             if (hot) {
                 if (run === null) run = { from: c.lba, to: c.lba, n: 1 };
                 else { run.to = c.lba; run.n++; }
@@ -102,7 +103,7 @@
         var out = '', i, c;
         for (i = 0; i < st.cells.length; i++) {
             c = st.cells[i];
-            out += '<span class="lu-diag-cell ' + luDiagBucket(c.ms, c.ok)
+            out += '<span class="lu-diag-cell ' + luDiagBucket(c.ms, c.ok, c.err)
                  + '" title="LBA ' + (Number(c.lba) || 0) + ' +' + (Number(c.n) || 0)
                  + ' · ' + (Number(c.ms) || 0) + ' ms'
                  + (c.ok ? '' : (c.err ? ' · NOT CHECKED' : ' · UNREADABLE')) + '"></span>';
@@ -116,13 +117,14 @@
     }
 
     function drawHist() {
-        var order = ['lu-b5', 'lu-b20', 'lu-b50', 'lu-b150', 'lu-b500', 'lu-b500p', 'lu-bbad'];
+        var order = ['lu-b5', 'lu-b20', 'lu-b50', 'lu-b150', 'lu-b500', 'lu-b500p', 'lu-bbad', 'lu-bnone'];
         var label = { 'lu-b5': '<5 ms', 'lu-b20': '<20 ms', 'lu-b50': '<50 ms',
                       'lu-b150': '<150 ms', 'lu-b500': '<500 ms',
-                      'lu-b500p': '≥500 ms', 'lu-bbad': 'unreadable' };
+                      'lu-b500p': '≥500 ms', 'lu-bbad': 'unreadable',
+                      'lu-bnone': 'not checked' };
         var counts = {}, i, b, max = 1, out = '';
         for (i = 0; i < st.cells.length; i++) {
-            b = luDiagBucket(st.cells[i].ms, st.cells[i].ok);
+            b = luDiagBucket(st.cells[i].ms, st.cells[i].ok, st.cells[i].err);
             counts[b] = (counts[b] || 0) + 1;
             if (counts[b] > max) max = counts[b];
         }

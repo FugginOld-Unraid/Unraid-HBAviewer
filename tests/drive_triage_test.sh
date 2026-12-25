@@ -740,6 +740,22 @@ is "VERIFY exit 18 is MEDIA" "$(verdicts)" "MEDIA"
 STUB_VERIFY_RC=5 brun --surface --events "$EV" >/dev/null
 is "a surface scan that could not VERIFY is not CLEAN" "$(verdicts)" "UNRESOLVED"
 rm -f "$LEDGER"
+
+# A VERIFY that did not complete supports no claim about the link.
+seed 12345
+out=$(STUB_VERIFY_RC=5 STUB_READ_RC=1 brun)
+hasnt "a VERIFY that did not complete makes no claim about the link" "$out" "could not cross the link"
+has "...and the failed READ is still reported" "$out" "READ   failed"
+out=$(STUB_READ_RC=1 brun)
+has "VERIFY clean + READ failed still blames the link" "$out" "could not cross the link"
+out=$(STUB_VERIFY_RC=3 STUB_READ_RC=1 brun)
+hasnt "a failed VERIFY does not also blame the link" "$out" "could not cross the link"
+# Every logged sector past the end (a log line from another drive that had
+# this name): say so, rather than that none were logged.
+seed 2000000
+out=$(brun)
+has "logged sectors past the end are reported as such" "$out" "past the end of this disk"
+hasnt "...not as unrecorded" "$out" "no recorded failing sectors"
 rm -f "$LEDGER"; : > "$STUB_DMESG"
 
 # ── The ledger: only media confirms. ───────────────────────────────────────
