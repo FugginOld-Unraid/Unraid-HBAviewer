@@ -412,7 +412,7 @@
           });
     };
 
-    /* The sidebar drive list, worst-first with verdict badges. Server-rendered
+    /* The sidebar drive list, in Main page order with verdict badges. Server-rendered
        for the same reason the verdict screen is: the badges come from each
        disk's newest run that has a verdict, which only the server can see. */
     window.luDiagDrives = function () {

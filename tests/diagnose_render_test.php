@@ -185,8 +185,6 @@ check('the POWER_UNKNOWN screen gives no parity advice',
       !str_contains(strtolower($pwHtml), 'parity check'));
 check('all three evidence cards read not run on the POWER_UNKNOWN screen',
       substr_count($pwHtml, 'not run') === 3);
-check('POWER_UNKNOWN sorts with STANDBY, below CLEAN',
-      (DIAG_BADGE_RANK['POWER_UNKNOWN'] ?? 9) === DIAG_BADGE_RANK['STANDBY']);
 check('UNRESOLVED has its own title, not the did-not-classify fallback',
       str_starts_with(diag_verdict_words('UNRESOLVED')['title'], 'UNRESOLVED'));
 $ne = [['t' => 'chunk', 'lba' => 0, 'n' => 8, 'op' => 'verify', 'ms' => 1, 'ok' => false, 'err' => 1]];
@@ -195,8 +193,6 @@ check('a VERIFY that did not complete is not shown as a media failure',
 check('...nor in the range table', diag_ranges_rows($ne, [], null)[0][2] === 'did not complete');
 check('UNRESOLVED says to install sg3_utils',
       str_contains(implode(' ', diag_next_steps('UNRESOLVED', true)), 'sg3_utils'));
-check('UNRESOLVED sorts with the faults, above a running scan',
-      (DIAG_BADGE_RANK['UNRESOLVED'] ?? 9) === DIAG_BADGE_RANK['TRANSPORT']);
 
 /* ── the drive list sidebar ────────────────────────────────────────────── */
 $drives = [
@@ -207,21 +203,21 @@ $drives = [
 $list = renderDiagDriveList($drives, ['sdb' => 'CLEAN', 'sdc' => 'MEDIA', 'sdd' => 'STANDBY']);
 check('the drive list renders every drive',
       str_contains($list, 'sdb') && str_contains($list, 'sdc') && str_contains($list, 'sdd'));
-// Worst-first: the reason the list exists is to put the drive you should look
-// at next at the top, so an alphabetical list defeats the feature.
-check('MEDIA sorts above CLEAN', strpos($list, 'sdc') < strpos($list, 'sdb'));
 check('unassigned drives are their own group',
       str_contains(strtolower($list), 'unassigned'));
-// The fixture above has its worst drive in the UNASSIGNED group, so a
-// hardcoded "unassigned always renders first" rule would pass that check by
-// coincidence. Pin the actual rule with the worst drive on the OTHER side:
-// an assigned disk with the worst badge, against an unassigned one that's
-// healthy -- assigned must still render first.
-$list2 = renderDiagDriveList(
-    [['dev' => 'sda', 'role' => 'Disk 1'], ['dev' => 'sdz', 'role' => '']],
-    ['sda' => 'MEDIA', 'sdz' => 'CLEAN']);
-check('an assigned disk with the worst badge still sorts first',
-      strpos($list2, 'sda') < strpos($list2, 'sdz'));
+/* The order of Unraid's Main page: parity, parity2, the data disks by number,
+   the pools as disks.ini lists them, then the boot flash. A fault does not
+   move a drive; its badge says so. Cache before Appdata proves pools are not
+   sorted by name, Disk 2 before Disk 10 that disks are not sorted as text. */
+$main = renderDiagDriveList([
+    ['dev' => 'sda', 'role' => 'Flash'],    ['dev' => 'sde', 'role' => 'Disk 10'],
+    ['dev' => 'sdg', 'role' => 'Cache'],    ['dev' => 'sdd', 'role' => 'Disk 2'],
+    ['dev' => 'sdc', 'role' => 'Parity 2'], ['dev' => 'sdf', 'role' => 'Appdata'],
+    ['dev' => 'sdz', 'role' => ''],         ['dev' => 'sdb', 'role' => 'Parity'],
+], ['sde' => 'MEDIA', 'sdz' => 'MEDIA']);
+preg_match_all('~<code>([a-z]+)</code>~', $main, $mo);
+check('drives are listed in Main page order, faults in place',
+      $mo[1] === ['sdb', 'sdc', 'sdd', 'sde', 'sdg', 'sdf', 'sda', 'sdz']);
 
 /* ── the Phase 1 bug this phase fixes: parity and pool are ASSIGNED ─────────
    End to end through diag_array_disk(): a MEDIA verdict on a parity or pool

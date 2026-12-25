@@ -381,28 +381,29 @@ function renderDiagRepair(array $in): string {
     return $out . '</div>';
 }
 
-/* Worst-first, because the whole point of the list is to put the drive you
-   should look at next at the top. Unassigned drives are their own group: a
-   disk the array does not know about is a different kind of fact from Disk 1,
-   and mixing them implies the column means one thing when it means two. */
-const DIAG_BADGE_RANK = ['MEDIA' => 0, 'TRANSPORT' => 1, 'UNRESOLVED' => 1, 'SCANNING' => 2,
-                         'CLEAN' => 3, 'STANDBY' => 4, 'POWER_UNKNOWN' => 4];
+/* Where a drive sits on Unraid's Main page: parity, parity2, the data disks by
+   number, the pools, then the boot flash. Pools tie, so the stable sort keeps
+   them in disks.ini order, which is the Main page's. */
+function diag_slot_order(string $role): array {
+    if (preg_match('/^Parity(?: (\d+))?$/', $role, $m)) return [0, (int) ($m[1] ?? 1)];
+    if (preg_match('/^Disk (\d+)$/', $role, $m))        return [1, (int) $m[1]];
+    return [$role === 'Flash' ? 3 : 2, 0];
+}
 
+/* Listed as the Main page lists them, so a drive is where the user already
+   looks for it. Unassigned drives are their own group: a disk the array does
+   not know about is a different kind of fact from Disk 1. */
 function renderDiagDriveList(array $drives, array $verdicts, ?string $diagBusy = null): string {
     $group = ['assigned' => [], 'unassigned' => []];
     foreach ($drives as $d) {
         $dev = (string) ($d['dev'] ?? '');
         if ($dev === '') continue;
-        $badge = (string) ($verdicts[$dev] ?? 'CLEAN');
-        $row   = ['dev' => $dev, 'role' => (string) ($d['role'] ?? ''), 'badge' => $badge,
-                  'rank' => DIAG_BADGE_RANK[$badge] ?? 9];
+        $row = ['dev' => $dev, 'role' => (string) ($d['role'] ?? ''),
+                'badge' => (string) ($verdicts[$dev] ?? 'CLEAN')];
         $group[$row['role'] === '' ? 'unassigned' : 'assigned'][] = $row;
     }
-    $sorter = fn(array $a, array $b) => $a['rank'] === $b['rank']
-        ? strcmp($a['dev'], $b['dev'])
-        : $a['rank'] <=> $b['rank'];
-    usort($group['assigned'],   $sorter);
-    usort($group['unassigned'], $sorter);
+    usort($group['assigned'], fn(array $a, array $b) => diag_slot_order($a['role']) <=> diag_slot_order($b['role']));
+    usort($group['unassigned'], fn(array $a, array $b) => strcmp($a['dev'], $b['dev']));
 
     $render = function (string $heading, array $rows) use ($diagBusy): string {
         if ($rows === []) return '';
@@ -416,19 +417,10 @@ function renderDiagDriveList(array $drives, array $verdicts, ?string $diagBusy =
         }
         return $out;
     };
-    /* Worst-first at the GROUP level too: whichever group contains the single
-       worst drive on the page renders first, so the drive you should look at
-       next is always the first row on the screen -- not just first within its
-       own group. A fixed "assigned always above unassigned" order would bury
-       a failing unassigned disk under a page of healthy array drives. */
-    $minRank = fn(array $rows) => $rows === [] ? PHP_INT_MAX : min(array_column($rows, 'rank'));
-    $order = $minRank($group['assigned']) <= $minRank($group['unassigned'])
-        ? [['Array and pool', $group['assigned']], ['Unassigned', $group['unassigned']]]
-        : [['Unassigned', $group['unassigned']], ['Array and pool', $group['assigned']]];
     /* The Diagnose page's own message: why every Diagnose button is disabled.
        Read in page order; a region inserted via innerHTML is not announced. */
     $out = $diagBusy === null ? ''
          : '<p class="lu-diag-hotzone" role="status">' . htmlspecialchars($diagBusy) . '</p>';
-    foreach ($order as [$heading, $rows]) $out .= $render($heading, $rows);
+    $out .= $render('Array and pool', $group['assigned']) . $render('Unassigned', $group['unassigned']);
     return $out;
 }
